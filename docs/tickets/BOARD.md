@@ -10,7 +10,7 @@ coding agent: objective, binding design decisions, acceptance criteria, verifica
 | [OCB-4-3](OCB-4-3-infra-and-resilience.md) | kind manifests, probe semantics, visible HPA + KEDA, PDB/netpol, chaos assertions | TODO | — | — |
 | [OCB-4-4](OCB-4-4-cloud-services-surface.md) | LocalStack surface: **SQS ingest adapter**, S3 audit sink, CloudWatch Logs pipeline, cloud appendix | TODO | — | — |
 | [OCB-4-5](OCB-4-5-measurement-and-delivery.md) | Load test (e2e latency headline), metrics, docs polish, demo | TODO | — | — |
-| [OCB-4-6](OCB-4-6-data-factory.md) | Synthetic data factory & load/chaos harness (bitset manifests, Zipfian hot accounts, class mixes) | IN PROGRESS | — | — |
+| [OCB-4-6](OCB-4-6-data-factory.md) | Synthetic data factory & load/chaos harness (bitset manifests, Zipfian hot accounts, class mixes) | **DONE** | `da27eef` | `mvn verify` (14 unit + 2 IT incl. DataGenStreamIT) + 1M-record measurement |
 
 Planned sequence: 4-2 → 4-6 → 4-3 → 4-4 → 4-5 (4-3 chaos assertions and 4-5 load
 reports both consume the 4-6 harness).
