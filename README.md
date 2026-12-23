@@ -46,6 +46,31 @@ make demo   # runs the service and publishes 20 synthetic transactions through i
 # every 7th uses a watchlisted account (BLOCK)
 ```
 
+## Test data (load & chaos)
+
+The data factory ([OCB-4-6](docs/tickets/OCB-4-6-data-factory.md)) generates
+reproducible, assertion-friendly traffic at any volume:
+
+```bash
+# 1M records to NDJSON + manifest + sent-seq bitset (~12.5 MB per 100M seqs)
+mvn -q compile exec:java -Dexec.mainClass=com.acme.frauddetector.tools.datagen.DataGen \
+  -Dexec.args="file --count 1000000 --out target/datagen --seed 42 \
+               --hot-share 0.4 --dup-rate 0.01 --late-rate 0.02 \
+               --malformed-rate 0.001 --poison-rate 0.0005"
+
+# paced stream into a broker, then verify loss/duplicates against the manifest
+mvn -q compile exec:java -Dexec.mainClass=com.acme.frauddetector.tools.datagen.DataGen \
+  -Dexec.args="stream --count 200000 --rate 5000 --threads 4 --seed 7 --out target/datagen"
+mvn -q compile exec:java -Dexec.mainClass=com.acme.frauddetector.tools.datagen.VerifyDecisions \
+  -Dexec.args="--manifest target/datagen --expect-dedup true"
+```
+
+Record classes (`normal/over/watch/late/dup/malformed/poison`) are mixed by ratio;
+accounts follow a Zipfian curve with an exact hot-account share so partition skew is
+exercised. `txnId = <batchId>-<seq>`, which is what makes zero-loss/zero-dup assertions
+possible during chaos runs. Duplicate-decision assertions are meaningful once OCB-4-2
+(dedup) lands; before that, run chaos with `--dup-rate 0`.
+
 ## How to deploy
 
 ### Local, single process (development & CI)

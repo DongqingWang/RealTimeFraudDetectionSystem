@@ -96,6 +96,9 @@ is in git (no secrets exist yet; OCB-4-3 introduces Secret handling).
   CloudWatch Logs) and writes the untested cloud appendix for EKS/GKE/ACK.
 - **OCB-4-5** adds measurement (load test keyed on e2e latency, metrics) and finalizes
   docs and the demo.
+- **OCB-4-6** (shared tooling, lands before 4-3): synthetic data factory + load/chaos
+  harness. Seq is embedded in txnId and sent-seqs are tracked in a BitSet manifest, so
+  loss/duplicate assertions at 100M scale cost ~12.5 MB instead of id lists.
 
 Deliberate non-goals: ML models, inline authorization-path decisions, multi-region,
 service mesh. The assignment asks for simple rule-based detection; complexity that does
