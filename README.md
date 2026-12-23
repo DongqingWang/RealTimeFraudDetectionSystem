@@ -53,17 +53,17 @@ reproducible, assertion-friendly traffic at any volume:
 
 ```bash
 # 1M records to NDJSON + manifest + sent-seq bitset (~12.5 MB per 100M seqs)
-mvn -q compile exec:java -Dexec.mainClass=com.acme.frauddetector.tools.datagen.DataGen \
-  -Dexec.args="file --count 1000000 --out target/datagen --seed 42 \
+make gen ARGS="file --count 1000000 --out target/datagen --seed 42 \
                --hot-share 0.4 --dup-rate 0.01 --late-rate 0.02 \
                --malformed-rate 0.001 --poison-rate 0.0005"
 
 # paced stream into a broker, then verify loss/duplicates against the manifest
-mvn -q compile exec:java -Dexec.mainClass=com.acme.frauddetector.tools.datagen.DataGen \
-  -Dexec.args="stream --count 200000 --rate 5000 --threads 4 --seed 7 --out target/datagen"
-mvn -q compile exec:java -Dexec.mainClass=com.acme.frauddetector.tools.datagen.VerifyDecisions \
-  -Dexec.args="--manifest target/datagen --expect-dedup true"
+make gen ARGS="stream --count 200000 --rate 5000 --threads 4 --seed 7 --out target/datagen"
+make verify-data ARGS="--manifest target/datagen --expect-dedup true"
 ```
+
+The generator and verifier live in **test scope** (`src/test/java`), so they are never
+packaged into the boot jar or the deployed image — load tooling is not product code.
 
 Record classes (`normal/over/watch/late/dup/malformed/poison`) are mixed by ratio;
 accounts follow a Zipfian curve with an exact hot-account share so partition skew is

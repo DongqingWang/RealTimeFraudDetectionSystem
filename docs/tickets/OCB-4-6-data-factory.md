@@ -35,6 +35,9 @@ the domain model.
    lost / duplicate / per-class counts. **Duplicate-decision assertions are only
    meaningful after OCB-4-2 (dedup); before that, intentional dups surface as duplicate
    decisions by design.**
+8. **Tooling is test-scoped**: all datagen classes live in `src/test/java` and are run
+   via `make gen` / `make verify-data` (`exec:java -Dexec.classpathScope=test`). Load
+   tooling is not product code and must never ship in the boot jar or image.
 
 ## Acceptance criteria
 - [ ] Unit: same seed ⇒ identical first N records; class ratios within ±20% relative;
@@ -44,6 +47,8 @@ the domain model.
 - [ ] `file --count 1_000_000` completes in < 2 min on this machine with peak heap
       < 512 MB (measured, reported in the commit message).
 - [ ] README gains a "Test data" section with the exact commands.
+- [ ] `unzip -l target/fraud-detector-*.jar | grep -c datagen` prints `0` (tooling absent
+      from the deployable artifact).
 
 ## Verification
 ```
