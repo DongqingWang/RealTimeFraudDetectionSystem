@@ -1,48 +1,61 @@
-# OCB-4-2 — Message semantics: dedup, retry+DLQ, watermark, watchlist reload
+# OCB-4-2 — Message semantics, alerting, end-to-end latency, logging contract
 
 **Status:** TODO · **Commit:** — · **Depends on:** OCB-4-1 (`ee4f0bb`)
 
 ## Objective
-Make the pipeline correct under the four realities of Kafka: duplicate delivery,
-poison messages, out-of-order/late events, and changing rules.
+Make the pipeline correct under Kafka realities (duplicates, poison, late events,
+changing rules) **and** close the assignment's "notify (log, alert)" and
+"integration tests verify message queue **and logging**" requirements.
 
 ## Binding design decisions (do not re-litigate; record deviations with reasons)
 1. **Dedup**: in-memory Caffeine cache keyed by `txnId`, TTL 24h, checked before rule
-   evaluation; a duplicate produces **no second decision record and no second alert**.
-   Durable dedup is explicitly out of scope (document why: decision records themselves
-   are the audit trail; a restart window is accepted and listed as a limit).
+   evaluation; a duplicate produces **no second decision, no second alert**. Durable
+   dedup is out of scope (decision records are the audit trail; restart window accepted
+   and listed as a limit).
 2. **Retry + DLQ**: `DefaultErrorHandler` with `FixedBackOff` (2 retries, 500ms) and
-   `DeadLetterPublishingRecoverer` → topic `fraud.transactions.dlq` (record headers must
-   carry original topic/partition/offset and the exception message). After DLQ publish,
-   commit — the partition must never stall.
+   `DeadLetterPublishingRecoverer` → `fraud.transactions.dlq` (headers carry original
+   topic/partition/offset + exception message). After DLQ publish, commit — never stall.
 3. **Event time**: watermark = max(`occurredAt`) − allowed lateness (30s, config).
-   A record arriving after its watermark **must not mutate the original decision**;
-   publish a **correction decision** with `correctionOf = <original decisionId>` and
-   `correction = true`. Corrections are append-only; history is never rewritten.
-4. **Watchlist reload**: `Watchlist.replace(...)` already exists; add a scheduled loader
-   (configurable URI or file, default `classpath:watchlist.csv`), version = content hash
-   prefix. Reload failure keeps the previous snapshot and logs at WARN (never an empty
-   list — failing open to "no one is watchlisted" is forbidden).
-5. **Shadow mode**: property `fraud.rules.shadow-rule-ids`; hits from shadow rules are
-   published with `shadow = true` and never influence `outcome`. This is the mechanism
-   by which new rules get evaluated against live traffic safely.
-6. `Rule.evaluate` gains a state parameter (`RuleState` holding dedup view + watermark);
-   keep rules pure functions of `(txn, state)`.
+   A record past its watermark **must not mutate the original decision**; publish a
+   **correction decision** with `correctionOf = <original decisionId>`,
+   `correction = true`. Append-only; history is never rewritten.
+4. **Watchlist reload**: scheduled loader (URI or file, default `classpath:watchlist.csv`),
+   version = content-hash prefix. Reload failure keeps the previous snapshot at WARN —
+   **never an empty list** (failing open to "nobody is watchlisted" is forbidden).
+5. **Shadow mode**: `fraud.rules.shadow-rule-ids`; shadow hits publish with
+   `shadow = true` and never influence `outcome`.
+6. `Rule.evaluate` gains a state parameter (`RuleState`: dedup view + watermark);
+   rules stay pure functions of `(txn, state)`.
+7. **Alerting (requirement 1c)**: new `AlertNotifier` interface whose default
+   implementation (a) publishes REVIEW/BLOCK decisions to topic `fraud.alerts`
+   (key = accountId — this is the case-intake / "handling" handoff) and (b) increments
+   Micrometer counter `fraud_alerts_total{outcome,rule}`. APPROVE never alerts.
+   Alerting happens **after** the dedup gate, so duplicates cannot double-alert.
+   Decisions keep logging at INFO; alerts additionally log at WARN with marker
+   `FRAUD_ALERT`.
+8. **End-to-end latency (requirement 3a)**: `Decision` gains `e2eLatencyMs` computed from
+   the consumer record timestamp (producer-side CreateTime) to `decidedAt`. If the record
+   timestamp is absent/zero, fall back to ingest wall clock and set `latencySource`.
+   The existing `latencyMs` remains the internal rule-evaluation breakdown.
 
-## Acceptance criteria (each must be an automated test)
-- [ ] Same `txnId` published twice → exactly one decision on `fraud.decisions`
-      (`MessageSemanticsIT.duplicateDeliveryProducesSingleDecision`).
-- [ ] Malformed record → present on `fraud.transactions.dlq` with failure headers after
-      exactly 2 retries; the following valid record on the same partition is still
-      decided (`MessageSemanticsIT.poisonRecordGoesToDlqWithoutStallingPartition`).
-- [ ] Late record (occurredAt older than watermark) → original decision unchanged and a
-      correction decision with `correctionOf` published
+## Acceptance criteria (each an automated test)
+- [ ] Same `txnId` twice → exactly one decision **and exactly one alert**
+      (`MessageSemanticsIT.duplicateDeliveryProducesSingleDecisionAndSingleAlert`).
+- [ ] Malformed record → on `fraud.transactions.dlq` with failure headers after exactly
+      2 retries; next valid record on the partition still decided
+      (`MessageSemanticsIT.poisonRecordGoesToDlqWithoutStallingPartition`).
+- [ ] Late record → original decision unchanged + correction with `correctionOf`
       (`MessageSemanticsIT.lateEventEmitsCorrectionNotRewrite`).
-- [ ] Watchlist file change → next decision carries the new list version; loader failure
-      keeps previous version (`WatchlistReloadTest`).
-- [ ] Shadow rule hit → decision outcome unchanged, record has `shadow=true`
+- [ ] Watchlist change → new version in next decision; loader failure keeps old version
+      (`WatchlistReloadTest`).
+- [ ] Shadow hit → outcome unchanged, `shadow=true`
       (`MessageSemanticsIT.shadowRulesDoNotAffectOutcome`).
-- [ ] OCB-4-1 tests still green, unmodified assertions.
+- [ ] **Logging contract (requirement 4b)**: Logback `ListAppender` on the decision logger
+      asserts a BLOCK decision emits exactly one WARN `FRAUD_ALERT` event containing
+      txnId, outcome and matched rule ids, and an APPROVE emits none
+      (`DecisionLoggingIT.fraudulentDecisionEmitsStructuredAlertLog`).
+- [ ] `e2eLatencyMs` present and ≥ 0 on every decision in the flow IT.
+- [ ] OCB-4-1 tests green, assertions unmodified.
 
 ## Verification
 ```
@@ -50,14 +63,13 @@ mvn verify
 ```
 
 ## Definition of done
-All acceptance tests green; `docs/architecture.md` sections 3 and 6 updated and the
-"as of" sha set to this commit; `docs/tickets/BOARD.md` row updated.
+All acceptance tests green; `docs/architecture.md` §2/§3/§6 updated, "as of" sha set;
+BOARD row updated.
 
 ## Known traps
-- Dedup check must happen **before** publishing, not before evaluating, or duplicates
-  still emit duplicate decisions.
-- `DeadLetterPublishingRecoverer` needs its own template or the same one; ensure the DLQ
-  topic is created (add to `KafkaTopics`).
-- Watermark state is per-partition in principle; with `key=accountId` and concurrency 1
-  a single in-process watermark is correct for now — document that raising listener
-  concurrency requires per-partition watermarks (follow-up, not this ticket).
+- Dedup gate must precede **both** publishing and alerting.
+- DLQ and alerts topics must be added to `KafkaTopics`.
+- Record timestamp requires producer `CreateTime` (default); if a future producer sets
+  LogAppendTime the semantics of `e2eLatencyMs` change — state this in the field javadoc.
+- Watermark is single in-process while listener concurrency = 1; raising concurrency
+  requires per-partition watermarks (follow-up, not this ticket).

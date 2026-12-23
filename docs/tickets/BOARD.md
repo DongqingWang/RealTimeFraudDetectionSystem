@@ -6,9 +6,10 @@ coding agent: objective, binding design decisions, acceptance criteria, verifica
 | Ticket | Scope | Status | Commit | Verified by |
 |---|---|---|---|---|
 | [OCB-4-1](OCB-4-1-walking-skeleton.md) | Walking skeleton: ingest → rules → decisions | **DONE** | `ee4f0bb` | `mvn verify` (7 unit + 1 EmbeddedKafka IT) |
-| [OCB-4-2](OCB-4-2-message-semantics.md) | Dedup, retry+DLQ, watermark & corrections, watchlist reload + shadow | TODO | — | — |
-| [OCB-4-3](OCB-4-3-infra-and-resilience.md) | compose/kind/LocalStack, probes, PDB, KEDA, chaos assertions | TODO | — | — |
-| [OCB-4-4](OCB-4-4-loadtest-metrics-docs.md) | Load test, metrics, docs polish, demo | TODO | — | — |
+| [OCB-4-2](OCB-4-2-message-semantics.md) | Dedup, retry+DLQ, watermark & corrections, watchlist reload + shadow, **alerting, e2e latency, logging IT** | TODO | — | — |
+| [OCB-4-3](OCB-4-3-infra-and-resilience.md) | kind manifests, probe semantics, visible HPA + KEDA, PDB/netpol, chaos assertions | TODO | — | — |
+| [OCB-4-4](OCB-4-4-cloud-services-surface.md) | LocalStack surface: **SQS ingest adapter**, S3 audit sink, CloudWatch Logs pipeline, cloud appendix | TODO | — | — |
+| [OCB-4-5](OCB-4-5-measurement-and-delivery.md) | Load test (e2e latency headline), metrics, docs polish, demo | TODO | — | — |
 
 ## Rules of the board
 
@@ -18,3 +19,6 @@ coding agent: objective, binding design decisions, acceptance criteria, verifica
 3. Binding design decisions inside a ticket are not open for re-litigation by the
    implementing agent; deviations must be written back into the ticket with a reason.
 4. Nothing may claim an unmeasured number (throughput, latency) in any doc.
+5. Every requirement line of the assignment spec maps to at least one acceptance
+   criterion somewhere on this board (gap review 2026-12-23: alerting, logging IT,
+   HPA visibility, SQS literal compliance, e2e latency, cloud logging pipeline).

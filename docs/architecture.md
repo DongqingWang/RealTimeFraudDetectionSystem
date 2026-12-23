@@ -38,6 +38,8 @@ producer (payment rail / demo source)
 | `DecisionService` | score → `Decision`, measure latency, publish | single serialization point for the decision |
 | `DecisionPublisher` | write decision record, keyed by accountId | per-account ordering for downstream |
 | `SyntheticSource` | demo/verification traffic, gated by property | disabled by default |
+| `AlertNotifier` (OCB-4-2) | publish REVIEW/BLOCK to `fraud.alerts` + `fraud_alerts_total` | the "notify/handle" handoff; APPROVE never alerts |
+| `TransactionSource` (OCB-4-4) | ingest abstraction: `KafkaTransactionSource` (primary), `SqsTransactionSource` (LocalStack demo/compliance surface) | dedup makes dual-source safe |
 
 ## 3. Message semantics (current)
 
@@ -47,6 +49,11 @@ producer (payment rail / demo source)
 - Failures: malformed record is logged and committed (head-of-line protection); bounded retry +
   DLQ in OCB-4-2.
 - Time: processing-time only. Event-time watermark + late corrections in OCB-4-2.
+- Alerting: REVIEW/BLOCK decisions are additionally published to `fraud.alerts` and
+  counted in `fraud_alerts_total` (OCB-4-2); this is the case-intake handoff that
+  satisfies "detect **and handle**".
+- Latency: decisions carry `e2eLatencyMs` (record timestamp → decidedAt) from OCB-4-2;
+  it is the headline metric in OCB-4-5 load reports.
 
 ## 4. Decision model
 
@@ -71,17 +78,24 @@ is in git (no secrets exist yet; OCB-4-3 introduces Secret handling).
 | Rule change safety | restart only | hot reload + shadow mode | OCB-4-2 |
 | Availability | single process | K8s, PDB, cross-AZ, KEDA on lag | OCB-4-3 |
 | Readiness semantics | context-up | lag + LastContact gated | OCB-4-3 |
-| Audit durability | topic only | S3 (LocalStack) archive, immutable | OCB-4-3 |
+| Audit durability | topic only | S3 (LocalStack) immutable snapshots | OCB-4-4 |
+| Alerting / handling handoff | log line only | `fraud.alerts` topic + counter | OCB-4-2 |
+| Cloud-native logging pipeline | stdout only | Fluent Bit → CloudWatch Logs (LocalStack), provider-swappable | OCB-4-4 |
+| Managed-queue ingest (SQS) | absent | `SqsTransactionSource` on LocalStack | OCB-4-4 |
 | Failure evidence | none | chaos scripts with loss/dup/recovery assertions | OCB-4-3 |
 | Performance evidence | none | measured load test with stated environment | OCB-4-4 |
 
 ## 7. Evolution map
 
-- **OCB-4-2** adds the stateful layer (dedup store, retry/DLQ, watermark) — the `Rule`
-  interface gains a state parameter; keep rules pure functions of (txn, state).
-- **OCB-4-3** moves deployment to kind + LocalStack and adds the control plane
-  (probes, PDB, KEDA, netpol) plus chaos evidence.
-- **OCB-4-4** adds measurement (load test, metrics) and finalizes docs.
+- **OCB-4-2** adds the stateful layer (dedup store, retry/DLQ, watermark) plus alerting
+  and end-to-end latency; the `Rule` interface gains a state parameter — keep rules pure
+  functions of (txn, state).
+- **OCB-4-3** moves deployment to kind and adds the control plane (probes, PDB, visible
+  HPA + KEDA, netpol) plus chaos evidence.
+- **OCB-4-4** exercises cloud-service APIs locally via LocalStack (SQS ingest, S3 audit,
+  CloudWatch Logs) and writes the untested cloud appendix for EKS/GKE/ACK.
+- **OCB-4-5** adds measurement (load test keyed on e2e latency, metrics) and finalizes
+  docs and the demo.
 
 Deliberate non-goals: ML models, inline authorization-path decisions, multi-region,
 service mesh. The assignment asks for simple rule-based detection; complexity that does
