@@ -1,80 +1,106 @@
 # fraud-detector
 
 Real-time, rule-based fraud detection over a Kafka transaction stream.
-Stack constraints: Java 21 + Spring Boot 4, Kubernetes (kind) + LocalStack, no cloud spend.
+Java 21 · Spring Boot 4 · Kubernetes (kind) + LocalStack · **no cloud spend**.
 
-## Status
+Transactions arrive on `fraud.transactions`; the service evaluates a versioned rule set
+(amount threshold, watchlist) and publishes an immutable, self-explaining decision
+(`APPROVE` / `REVIEW` / `BLOCK` plus matched rules, rule-set version and evidence) to
+`fraud.decisions`.
 
-| Commit | Scope | State |
+Design rationale, component map and quality-attribute status live in
+[docs/architecture.md](docs/architecture.md). Delivery tracking and per-commit work
+orders live in [docs/tickets/BOARD.md](docs/tickets/BOARD.md).
+
+## Prerequisites
+
+- JDK 21 or newer (the build compiles with `--release 21`; verified on JDK 27)
+- Maven 3.9+
+- For the Kubernetes/LocalStack path only: Docker (or colima), kind, kubectl —
+  see [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md)
+
+## How to test
+
+Everything below runs without Docker or a cloud account.
+
+```bash
+make test     # unit tests + EmbeddedKafka integration test (real in-JVM broker)
+```
+
+What each layer proves:
+
+| Layer | Command | Proves |
 |---|---|---|
-| 1 | Walking skeleton: ingest → rules → decision topic, EmbeddedKafka IT | **this commit** |
-| 2 | Message semantics: dedup, retry+DLQ, event-time watermark & late corrections, watchlist hot-reload + shadow mode | planned |
-| 3 | Infra: docker-compose (Redpanda), kind manifests (KEDA/PDB/netpol), LocalStack S3 audit sink, chaos scripts, lag-based readiness | planned |
-| 4 | Load test + metrics + docs polish + demo recording | planned |
+| Rule logic & boundaries | `mvn test` | threshold is strictly-greater; score bands map to outcomes; watchlist evidence carries list version |
+| End-to-end pipeline | `mvn verify` | 4 transactions (normal / over-threshold / watchlisted / boundary) each receive **exactly one** decision with the expected outcome, through a real Kafka broker |
+| Message semantics (dup/DLQ/late/shadow) | `mvn verify` | lands with [OCB-4-2](docs/tickets/OCB-4-2-message-semantics.md) |
+| Failure injection (pod/broker/node) | `make chaos-*` | lands with [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md): zero loss, zero duplicate decisions, recovery time |
+| Performance | `make load` | lands with [OCB-4-4](docs/tickets/OCB-4-4-loadtest-metrics-docs.md); measured numbers only |
 
-## Architecture (commit 1)
+Manual smoke test of the decision path:
 
-```
-producer ──► fraud.transactions (key = accountId)
-                    │
-        ┌───────────▼────────────┐
-        │ TransactionListener    │  manual ack, commit AFTER processing
-        │  RuleSet (versioned)   │  R-AMOUNT-01, R-WATCHLIST-01
-        │  DecisionService       │  score → APPROVE / REVIEW / BLOCK
-        └───────────┬────────────┘
-                    ▼
-        fraud.decisions (key = accountId, immutable audit records)
+```bash
+make up     # starts Redpanda (lands with OCB-4-3; until then any local Kafka on :9092)
+make demo   # runs the service and publishes 20 synthetic transactions through it
+# watch logs for "decision txnId=… outcome=…"; every 5th txn is over threshold (REVIEW),
+# every 7th uses a watchlisted account (BLOCK)
 ```
 
-Design decisions (rationale in `docs/` from commit 3 onward):
+## How to deploy
 
-- **Kafka, not SQS**: replayability is required to evaluate new rules against historical
-  transactions before enabling them; SQS deletes on consume and cannot replay.
-- **key = accountId**: same account always lands on one partition, so per-account state
-  (velocity windows, commit 2) can live in-process with no cross-node coordination.
-- **Manual ack, commit after processing**: at-least-once delivery; dedup on `txnId`
-  (commit 2) turns that into effectively-once decisions.
-- **Decision records are self-explanatory**: `matchedRules` + `ruleSetVersion` + `evidence`
-  so any decision can be justified to a customer, a regulator, or a future engineer.
-- **No PAN anywhere**: `cardToken` only; logging never includes card data (PCI DSS).
-
-## Verify (no Docker required)
-
-```
-make test     # unit tests + EmbeddedKafka integration test (in-JVM broker)
+### Local, single process (development & CI)
+```bash
+make test   # no broker needed: EmbeddedKafka
+make run    # needs a broker at KAFKA_BOOTSTRAP_SERVERS (default localhost:9092)
 ```
 
-The integration test starts a real Kafka broker inside the JVM, publishes four
-transactions (normal / over-threshold / watchlisted / boundary) and asserts each receives
-exactly one decision with the expected outcome.
-
-## Run against a real broker
-
+### Local cluster: kind + Redpanda + LocalStack
+Lands with [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md):
+```bash
+make up            # Redpanda + LocalStack via docker compose
+make deploy-kind   # kind cluster + manifests (Deployment, Service, PDB, netpol, KEDA)
+kubectl -n fraud get pods,pdb,scaledobject
 ```
-make demo     # needs a broker at KAFKA_BOOTSTRAP_SERVERS (default localhost:9092)
-```
+The manifests are cloud-agnostic: on a real cluster only the bootstrap-server ConfigMap
+and the S3 endpoint change. There is no cloud budget for this assignment, so AWS/GCP/Ali
+deployment is intentionally not exercised; nothing in the manifests assumes a provider.
 
-Commit 3 adds `docker-compose.yml` (Redpanda) and kind manifests so this needs no cloud
-account. Until then, any local Kafka works.
+### Health endpoints
+`/actuator/health/liveness` and `/actuator/health/readiness` are exposed.
+Readiness semantics (lag + freshness gating) are hardened in OCB-4-3; liveness
+deliberately never depends on broker state.
+
+## Configuration
+
+| Property / env | Default | Meaning |
+|---|---|---|
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | broker address |
+| `fraud.topics.transactions` / `.decisions` | `fraud.transactions` / `fraud.decisions` | topic names |
+| `fraud.topics.partitions` / `.replication` | `3` / `1` | topic topology (partitions ≥ max replicas) |
+| `fraud.rules.amount-threshold-minor` | `100000` | amount rule threshold, minor units |
+| `fraud.rules.review-score` / `.block-score` | `40` / `80` | score bands → REVIEW / BLOCK |
+| `fraud.rules.watchlist-accounts` | `acct-watch-1, acct-watch-2` | static list (hot reload in OCB-4-2) |
+| `fraud.rules.rule-set-version` | `rs-1` | stamped into every decision for auditability |
+| `fraud.demo.source.enabled` / `.count` | `false` / `20` | synthetic traffic for demos |
+
+Amounts are integer minor units everywhere; currency is ISO code; timestamps are UTC.
+No PAN or card data exists in this pipeline — `cardToken` only (PCI DSS).
 
 ## Assumptions & open questions
 
-1. **Sidecar, not inline**: commit 1 detects asynchronously and publishes decisions; it does
-   not block an authorization path. If the grader expects inline decisions, the hook point
-   is `DecisionService.decide` behind a synchronous API (latency budget then < 100 ms and
-   the fail-open/fail-closed choice must follow money direction: outbound = conservative).
-2. Transaction volume, retention and alerting channel are unspecified; defaults are chosen
-   for a demo, not a production SLO.
-3. No cloud budget: everything runs on kind + LocalStack / Redpanda locally.
+1. **Sidecar, not inline**: detection is asynchronous and publishes decisions; it does not
+   block an authorization path. If inline decisions are required, the hook point is
+   `DecisionService.decide` behind a synchronous API — with a <100 ms latency budget and
+   a fail-open/fail-closed choice that must follow money direction (outbound =
+   conservative).
+2. Volume, retention and alerting channel are unspecified; defaults suit a demo, not an
+   SLO.
+3. No cloud budget: kind + LocalStack + Redpanda locally; manifests stay provider-neutral.
 
-## Known limitations of commit 1 (deliberate, closed in later commits)
+## Current limitations (deliberate, tracked)
 
-- Duplicate delivery produces duplicate decisions (dedup in commit 2).
-- A malformed record is logged and committed; no retry/DLQ yet (commit 2).
-- Stateless rules only; no velocity windows (commit 2).
-- Watchlist is loaded once from config; no reload or shadow mode (commit 2).
-- Readiness does not gate on consumer lag or state catch-up (commit 3).
-- Single global amount threshold, currency-agnostic (commit 2/3).
-- No Kubernetes manifests, chaos scripts or LocalStack wiring yet (commit 3).
-- Verified with JDK 27 compiling to `--release 21`; JDK 21 runtime not installed on the
-  authoring machine (language level and API surface are 21).
+Dedup, retry/DLQ, event-time corrections, watchlist hot-reload →
+[OCB-4-2](docs/tickets/OCB-4-2-message-semantics.md). Kubernetes manifests, LocalStack
+audit sink, lag-gated readiness, chaos evidence →
+[OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md). Measured performance and
+metrics → [OCB-4-4](docs/tickets/OCB-4-4-loadtest-metrics-docs.md).
