@@ -10,15 +10,11 @@ public record FraudProperties(Topics topics, Rules rules, Demo demo) {
     public record Topics(String transactions, String decisions, int partitions, short replication) {
     }
 
-    public record Rules(String ruleSetVersion,
-                        long amountThresholdMinor,
-                        int reviewScore,
-                        int blockScore,
-                        List<String> watchlistAccounts) {
+    public record Rules(String configPath, long reloadMs, List<String> watchlistAccounts) {
     }
 
     public record Demo(Source source) {
-        public record Source(boolean enabled, int count) {
+        public record Source(boolean enabled, int count, long overThresholdMinor) {
         }
     }
 }

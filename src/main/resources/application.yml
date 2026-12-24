@@ -26,10 +26,8 @@ fraud:
     partitions: 3
     replication: 1
   rules:
-    rule-set-version: rs-1
-    amount-threshold-minor: 100000
-    review-score: 40
-    block-score: 80
+    config-path: ${RULES_CONFIG_PATH:classpath:rules-default.yaml}
+    reload-ms: 30000
     watchlist-accounts:
       - acct-watch-1
       - acct-watch-2
@@ -37,6 +35,7 @@ fraud:
     source:
       enabled: false
       count: 20
+      over-threshold-minor: 100000
 
 management:
   endpoints:

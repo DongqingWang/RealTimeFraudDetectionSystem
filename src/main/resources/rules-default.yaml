@@ -1,0 +1,19 @@
+ruleSetVersion: rs-1
+policy:
+  reviewScore: 40
+  blockScore: 80
+  combine: max
+nodes:
+  - id: amount
+    type: threshold
+    score: 60
+    params:
+      field: amountMinor
+      op: gt
+      value: 100000
+  - id: watchlist
+    type: watchlist
+    score: 90
+    pruneOnHit: true
+    params:
+      source: watchlist

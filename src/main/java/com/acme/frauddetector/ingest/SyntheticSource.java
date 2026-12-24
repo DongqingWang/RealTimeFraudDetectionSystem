@@ -34,7 +34,7 @@ public class SyntheticSource implements ApplicationRunner {
             return;
         }
         int count = props.demo().source().count();
-        long threshold = props.rules().amountThresholdMinor();
+        long threshold = props.demo().source().overThresholdMinor();
         for (int i = 0; i < count; i++) {
             boolean overThreshold = i % 5 == 4;
             boolean watchlisted = i % 7 == 3;

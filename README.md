@@ -107,14 +107,45 @@ deliberately never depends on broker state.
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | broker address |
 | `fraud.topics.transactions` / `.decisions` | `fraud.transactions` / `fraud.decisions` | topic names |
 | `fraud.topics.partitions` / `.replication` | `3` / `1` | topic topology (partitions ≥ max replicas) |
-| `fraud.rules.amount-threshold-minor` | `100000` | amount rule threshold, minor units |
-| `fraud.rules.review-score` / `.block-score` | `40` / `80` | score bands → REVIEW / BLOCK |
-| `fraud.rules.watchlist-accounts` | `acct-watch-1, acct-watch-2` | static list (hot reload in OCB-4-2) |
-| `fraud.rules.rule-set-version` | `rs-1` | stamped into every decision for auditability |
+| `fraud.rules.config-path` | `classpath:rules-default.yaml` (env `RULES_CONFIG_PATH`) | external rule graph; `file:` or a ConfigMap mount enables hot reload |
+| `fraud.rules.reload-ms` | `30000` | config revision poll interval |
+| `fraud.rules.watchlist-accounts` | `acct-watch-1, acct-watch-2` | list backing the `watchlist` node type |
 | `fraud.demo.source.enabled` / `.count` | `false` / `20` | synthetic traffic for demos |
 
 Amounts are integer minor units everywhere; currency is ISO code; timestamps are UTC.
 No PAN or card data exists in this pipeline — `cardToken` only (PCI DSS).
+
+## Rule configuration (external, hot-reloadable)
+
+Rules are a **declared DAG**, not code ([OCB-4-7](docs/tickets/OCB-4-7-rule-dag-external-config.md)):
+
+```yaml
+ruleSetVersion: rs-1
+policy: { reviewScore: 40, blockScore: 80, combine: max }
+nodes:
+  - id: amount
+    type: threshold            # params: field/op/value (whitelisted, no expression language)
+    score: 60
+    params: { field: amountMinor, op: gt, value: 100000 }
+  - id: watchlist
+    type: watchlist
+    score: 90
+    pruneOnHit: true           # a hit prunes the dependent subtree (short-circuit)
+  - id: velocity               # example: runs after watchlist, in parallel with amount
+    type: velocity             # (node type lands with OCB-4-2)
+    dependsOn: [watchlist]
+    shadow: true               # recorded in matchedRules, excluded from scoring
+```
+
+- Nodes without `dependsOn` form a **parallel wave** (virtual threads); edges serialize.
+- Cycles and unknown node types are rejected at compile time; a bad config **keeps the
+  previous engine** and increments `fraud_rules_reload_total{result="failure"}`.
+- Reload polls the config revision every `fraud.rules.reload-ms`; a new config is
+  compiled into an immutable engine and swapped atomically — no restart, no blocked
+  readers. Point `RULES_CONFIG_PATH` at a file or ConfigMap mount to change rules
+  without touching code or redeploying.
+- Every decision records `ruleSetVersion`, per-hit evidence/shadow flags, and the
+  `executed`/`pruned` node lists, so "which rules ran and why" stays auditable.
 
 ## Assumptions & open questions
 

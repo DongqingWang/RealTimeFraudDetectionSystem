@@ -33,8 +33,9 @@ producer (payment rail / demo source)
 | Component | Responsibility | Notes |
 |---|---|---|
 | `TransactionListener` | consume, deserialize, drive decision, commit offset | at-least-once; dedup lands in OCB-4-2 |
-| `RuleSet` | evaluate all rules, aggregate score → outcome | versioned via `fraud.rules.rule-set-version` |
-| `Watchlist` | immutable snapshot behind `AtomicReference` | hot path never blocks; reload in OCB-4-2 |
+| `CompiledRuleSet` (OCB-4-7) | compiled rule DAG: parallel waves, serial deps, prune-on-hit | immutable per config version |
+| `RuleEngineProvider` (OCB-4-7) | hot-reload holder: parse→compile→atomic swap; bad config keeps previous | `fraud_rules_reload_total` |
+| `RuleConfigSource` (OCB-4-7) | rules YAML from classpath/file/ConfigMap mount (`RULES_CONFIG_PATH`) | revision-polled || `Watchlist` | immutable snapshot behind `AtomicReference` | hot path never blocks; reload in OCB-4-2 |
 | `DecisionService` | score → `Decision`, measure latency, publish | single serialization point for the decision |
 | `DecisionPublisher` | write decision record, keyed by accountId | per-account ordering for downstream |
 | `SyntheticSource` | demo/verification traffic, gated by property | disabled by default |
@@ -57,11 +58,15 @@ producer (payment rail / demo source)
 
 ## 4. Decision model
 
-`score = max(rule hit scores)`; bands from config: `>= block-score → BLOCK`,
-`>= review-score → REVIEW`, else `APPROVE`.
-Every decision carries `matchedRules` (id + version + evidence), `ruleSetVersion`,
-`latencyMs`, `decidedAt` — decisions must be explainable to customers, regulators and
-future engineers, not just machine-readable.
+Rules are declared in an external YAML DAG (OCB-4-7): nodes carry type/score/params,
+`dependsOn` edges serialize, independent nodes run in parallel waves, `pruneOnHit`
+short-circuits the dependent subtree, `shadow` nodes record hits without scoring.
+`score` combines hits per `policy.combine` (max or sum, shadow excluded); bands from
+`policy`: `>= blockScore → BLOCK`, `>= reviewScore → REVIEW`, else `APPROVE`.
+Every decision carries `matchedRules` (id + version + evidence + shadow),
+`ruleSetVersion`, `latencyMs`, `decidedAt`, and the evaluation's `executedNodes` /
+`prunedNodes` — decisions must be explainable to customers, regulators and future
+engineers, not just machine-readable.
 
 ## 5. Configuration surface
 
@@ -75,7 +80,7 @@ is in git (no secrets exist yet; OCB-4-3 introduces Secret handling).
 | Correctness under duplicates | not protected | dedup on txnId | OCB-4-2 |
 | Poison-message isolation | log+commit | retry → DLQ | OCB-4-2 |
 | Late/out-of-order events | ignored | watermark + corrections | OCB-4-2 |
-| Rule change safety | restart only | hot reload + shadow mode | OCB-4-2 |
+| Rule change safety | restart only | hot reload + shadow mode | **current (OCB-4-7)**: revision-polled reload, atomic swap, shadow nodes; stateful nodes in OCB-4-2 |
 | Availability | single process | K8s, PDB, cross-AZ, KEDA on lag | OCB-4-3 |
 | Readiness semantics | context-up | lag + LastContact gated | OCB-4-3 |
 | Audit durability | topic only | S3 (LocalStack) immutable snapshots | OCB-4-4 |
@@ -99,6 +104,9 @@ is in git (no secrets exist yet; OCB-4-3 introduces Secret handling).
 - **OCB-4-6** (shared tooling, lands before 4-3): synthetic data factory + load/chaos
   harness. Seq is embedded in txnId and sent-seqs are tracked in a BitSet manifest, so
   loss/duplicate assertions at 100M scale cost ~12.5 MB instead of id lists.
+- **OCB-4-7** (landed): declarative rule DAG + external hot-reloadable config; the old
+  hard-coded Rule/RuleSet classes are deleted. OCB-4-2 registers stateful node types
+  (velocity) into the same registry.
 
 Deliberate non-goals: ML models, inline authorization-path decisions, multi-region,
 service mesh. The assignment asks for simple rule-based detection; complexity that does
