@@ -17,10 +17,17 @@ spring:
         enable.idempotence: true
         # after a broker pod is recreated, stale node metadata made every first send
         # wait out a 5s timeout; refresh fast so recovery drain stays at line rate
-        metadata.max.age.ms: 5000
-        request.timeout.ms: 5000
+        metadata.max.age.ms: 1000
+        request.timeout.ms: 1500
         retry.backoff.ms: 100
         delivery.timeout.ms: 30000
+        # OCB-4-8 candidate A: retire idle/dead connections fast so a recreated broker
+        # does not cost one request.timeout per send
+        connections.max.idle.ms: 5000
+        socket.connection.setup.timeout.ms: 1000
+        socket.connection.setup.timeout.max.ms: 2000
+        reconnect.backoff.ms: 50
+        reconnect.backoff.max.ms: 500
     listener:
       ack-mode: manual_immediate
       # one consumer thread per partition; dedup/watermark/index are thread-safe and
