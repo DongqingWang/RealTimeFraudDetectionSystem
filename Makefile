@@ -74,14 +74,15 @@ deploy-kind:
 	docker build -t fraud-detector:local .
 	kind load docker-image fraud-detector:local --name fraud
 	kubectl apply -f k8s/00-namespace.yaml -f k8s/05-redpanda.yaml -f k8s/10-configmap.yaml \
-	  -f k8s/20-secret-example.yaml -f k8s/30-deployment.yaml -f k8s/50-pdb.yaml \
-	  -f k8s/55-netpol.yaml -f k8s/65-metrics-server.yaml
+	  -f k8s/20-secret-example.yaml -f k8s/30-deployment.yaml -f k8s/35-decision-api.yaml \
+	  -f k8s/50-pdb.yaml -f k8s/55-netpol.yaml -f k8s/65-metrics-server.yaml
 	@kubectl get crd scaledobjects.keda.sh >/dev/null 2>&1 \
 	  && kubectl apply -f k8s/70-scaledobject.yaml \
 	  || kubectl apply -f k8s/60-hpa.yaml
 	kubectl -n kube-system rollout status deploy/metrics-server --timeout=180s
 	kubectl -n fraud rollout status sts/redpanda --timeout=180s
 	kubectl -n fraud rollout status deploy/fraud-detector --timeout=180s
+	kubectl -n fraud rollout status deploy/fraud-decision-api --timeout=180s
 	@kubectl get crd scaledobjects.keda.sh >/dev/null 2>&1 \
 	  || echo "KEDA not installed: baseline CPU HPA applied; run 'make install-keda' then re-run deploy-kind for lag-based scaling"
 

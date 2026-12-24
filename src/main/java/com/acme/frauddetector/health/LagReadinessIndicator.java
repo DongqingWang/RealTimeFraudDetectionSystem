@@ -45,17 +45,20 @@ public class LagReadinessIndicator implements HealthIndicator {
     private final String groupId;
     private final long maxLag;
     private final long maxIdleSeconds;
+    private final boolean kafkaIngestEnabled;
     private final AdminClient admin;
     private final ObjectProvider<MeterRegistry> meterRegistry;
 
     public LagReadinessIndicator(@Value("${spring.kafka.consumer.group-id}") String groupId,
                                  @Value("${fraud.health.max-lag:10000}") long maxLag,
                                  @Value("${fraud.health.max-idle-seconds:120}") long maxIdleSeconds,
+                                 @Value("${fraud.ingest.kafka.enabled:true}") boolean kafkaIngestEnabled,
                                  @Value("${spring.kafka.bootstrap-servers}") String bootstrap,
                                  ObjectProvider<MeterRegistry> meterRegistry) {
         this.groupId = groupId;
         this.maxLag = maxLag;
         this.maxIdleSeconds = maxIdleSeconds;
+        this.kafkaIngestEnabled = kafkaIngestEnabled;
         this.meterRegistry = meterRegistry;
         MeterRegistry registry = meterRegistry.getIfAvailable();
         if (registry != null) {
@@ -73,6 +76,11 @@ public class LagReadinessIndicator implements HealthIndicator {
 
     @Override
     public Health health() {
+        if (!kafkaIngestEnabled) {
+            // decision-api role: stream backlog must NOT pull sync-API pods out of the
+            // Service — that would take the API down exactly when load peaks
+            return Health.up().withDetail("reason", "kafka-listener-disabled").build();
+        }
         long lag = currentLag();
         if (lag < 0) {
             return Health.down().withDetail("reason", "broker-unreachable").build();

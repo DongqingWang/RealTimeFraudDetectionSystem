@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 import com.acme.frauddetector.decision.DedupGate;
 import com.acme.frauddetector.decision.DecisionService;
+import com.acme.frauddetector.decision.RecentDecisions;
 import com.acme.frauddetector.domain.Decision;
 import com.acme.frauddetector.domain.Transaction;
 import io.micrometer.core.instrument.Counter;
@@ -25,6 +26,7 @@ public class TransactionProcessor {
 
     private final DecisionService decisionService;
     private final DedupGate dedup;
+    private final RecentDecisions recentDecisions;
     private final EventClock eventClock;
     private final AccountIndex accountIndex;
     private final Counter dedupHits;
@@ -32,10 +34,12 @@ public class TransactionProcessor {
     private final java.util.concurrent.atomic.AtomicLong processed =
             new java.util.concurrent.atomic.AtomicLong();
 
-    public TransactionProcessor(DecisionService decisionService, DedupGate dedup, EventClock eventClock,
+    public TransactionProcessor(DecisionService decisionService, DedupGate dedup,
+                                RecentDecisions recentDecisions, EventClock eventClock,
                                 AccountIndex accountIndex, MeterRegistry metrics) {
         this.decisionService = decisionService;
         this.dedup = dedup;
+        this.recentDecisions = recentDecisions;
         this.eventClock = eventClock;
         this.accountIndex = accountIndex;
         this.dedupHits = Counter.builder("fraud_dedup_total").register(metrics);
@@ -59,6 +63,7 @@ public class TransactionProcessor {
             eventClock.advance(txn.occurredAt());
         }
         dedup.bind(txn.txnId(), decision.decisionId());
+        recentDecisions.put(decision);
         accountIndex.record(txn.accountId(), decision.decisionId());
         processed.incrementAndGet();
         return Optional.of(decision);

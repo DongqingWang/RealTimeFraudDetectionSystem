@@ -1,0 +1,115 @@
+# decision-api role (OCB-4-9): the same image with the Kafka listener disabled, serving
+# POST /api/v1/decisions inline. Split from the stream detector because the two roles
+# need opposite readiness/scaling signals: lag-gated readiness would pull API pods out
+# of the Service exactly when the stream backlog peaks, and CPU (not lag) is the right
+# scaling signal for a request-driven workload.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-decision-api
+  namespace: fraud
+  labels: { app: fraud-decision-api }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: fraud-decision-api }
+  template:
+    metadata:
+      labels: { app: fraud-decision-api }
+    spec:
+      terminationGracePeriodSeconds: 40
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: fraud-decision-api }
+      containers:
+        - name: app
+          image: fraud-detector:local
+          imagePullPolicy: Never
+          envFrom:
+            - configMapRef:
+                name: fraud-detector-config
+            - configMapRef:
+                name: fraud-cloud-config
+                optional: true
+          env:
+            - name: FRAUD_INGEST_KAFKA_ENABLED
+              value: "false"
+            # the stream role owns ingestion and the S3 audit drain; the api role is
+            # the sync facade only (env overrides the shared fraud-cloud-config)
+            - name: SQS_INGEST_ENABLED
+              value: "false"
+            - name: AUDIT_ENABLED
+              value: "false"
+            # CW log shipping stays on: this role's decision logs are part of the
+            # cloud-native logging surface (86-netpol-cloud admits the egress)
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { memory: 768Mi }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            # lag indicator short-circuits UP in this role; readiness == process health
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: rules, mountPath: /config, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: rules
+          configMap:
+            name: fraud-rules
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fraud-decision-api
+  namespace: fraud
+spec:
+  selector: { app: fraud-decision-api }
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+# request-driven role: CPU is the right primary signal here (unlike the queue consumer)
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: fraud-decision-api-cpu
+  namespace: fraud
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: fraud-decision-api
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

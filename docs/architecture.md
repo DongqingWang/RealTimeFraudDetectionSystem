@@ -8,31 +8,46 @@ latest commit that changed the system.
 ## 1. System context
 
 ```
-producer (payment rail / demo source)
-        │  fraud.transactions   key = accountId
-        ▼
-┌───────────────────────────────────────────────┐
-│ fraud-detector (Spring Boot 4, Java 21)       │
-│                                               │
-│  TransactionListener   manual ack, commit     │
-│        │               AFTER processing       │
-│        ▼                                      │
-│  DecisionService ── RuleSet (versioned)       │
-│        │                ├ R-AMOUNT-01         │
-│        │                └ R-WATCHLIST-01      │
-│        ▼                                      │
-│  DecisionPublisher                            │
-└───────────────────────┬───────────────────────┘
+producer (payment rail / demo source)      sync client (OCB-4-9)
+        │  fraud.transactions                      │ POST /api/v1/decisions
+        │  key = accountId                         │ (inline response)
+        ▼                                          ▼
+┌──────────────────────────────────────────────────────────┐
+│ fraud-detector engine (Spring Boot 4, Java 21)           │
+│                                                          │
+│  TransactionListener          DecisionController         │
+│   manual ack AFTER             admission-limited         │
+│   processing                   (503 shed, idempotent)    │
+│        └───────────┬──────────────────┘                  │
+│                    ▼                                     │
+│  TransactionProcessor: dedup gate → watermark            │
+│        │                                                 │
+│        ▼                                                 │
+│  DecisionService ── RuleSet (versioned)                  │
+│        │                ├ R-AMOUNT-01                    │
+│        │                └ R-WATCHLIST-01                 │
+│        ▼                                                 │
+│  DecisionPublisher                                       │
+└───────────────────────┬──────────────────────────────────┘
                         │  fraud.decisions   key = accountId
                         ▼
         downstream (case management, audit archive — OCB-4-3)
 ```
+
+Two deployments run this one image (`k8s/30-deployment.yaml`, `k8s/35-decision-api.yaml`):
+**fraud-detector** (listener role: lag-gated readiness, lag/CPU scaling) and
+**fraud-decision-api** (`FRAUD_INGEST_KAFKA_ENABLED=false`: no listener/watchdog, lag
+readiness short-circuits UP, CPU-based HPA) — a stream backlog must never pull the sync
+API out of the Service, and CPU is the right scaling signal for a request-driven role.
 
 ## 2. Components
 
 | Component | Responsibility | Notes |
 |---|---|---|
 | `TransactionListener` | consume, deserialize, drive decision, commit offset | at-least-once; txnId dedup gate (OCB-4-2) |
+| `DecisionController` (OCB-4-9) | sync facade: `POST /api/v1/decisions` → inline decision; `GET …/{txnId}` replay lookup | same processor/dedup/audit chain; 400/404/409/503 semantics |
+| `ApiAdmission` (OCB-4-9) | bounded concurrency (default 64 in flight); saturation sheds 503 + `Retry-After` instead of queueing past the SLA | `fraud_api_rejected_total`, `fraud_api_seconds` |
+| `RecentDecisions` (OCB-4-9) | txnId → full Decision replay window (50k entries / 1h), written for every transport | idempotent replay; per-pod — cross-replica replay needs sticky routing or a shared store (documented limitation) |
 | `CompiledRuleSet` (OCB-4-7) | compiled rule DAG: parallel waves, serial deps, prune-on-hit | immutable per config version |
 | `RuleEngineProvider` (OCB-4-7) | hot-reload holder: parse→compile→atomic swap; bad config keeps previous | `fraud_rules_reload_total` |
 | `RuleConfigSource` (OCB-4-7) | rules YAML from classpath/file/ConfigMap mount (`RULES_CONFIG_PATH`) | revision-polled |

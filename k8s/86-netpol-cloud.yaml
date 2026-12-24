@@ -6,7 +6,10 @@ metadata:
   namespace: fraud
 spec:
   podSelector:
-    matchLabels: { app: fraud-detector }
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [fraud-detector, fraud-decision-api]
   policyTypes: [Egress]
   egress:
     - to:
@@ -48,6 +51,9 @@ spec:
     - from:
         - podSelector:
             matchLabels: { app: fraud-detector }
+        # decision-api role ships its own logs to CW (LocalStack locally)
+        - podSelector:
+            matchLabels: { app: fraud-decision-api }
         - podSelector:
             matchLabels: { app: awscheck }
         # host-side verification via nodePort

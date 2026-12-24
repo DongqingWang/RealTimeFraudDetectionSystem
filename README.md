@@ -155,6 +155,37 @@ deployment is intentionally not exercised; nothing in the manifests assumes a pr
 Readiness semantics (lag + freshness gating) are hardened in OCB-4-3; liveness
 deliberately never depends on broker state.
 
+### Synchronous decision API (OCB-4-9)
+Clients that cannot wait for the async chain call the engine inline — same pipeline,
+same dedup gate, same audit chain (the decision still publishes to `fraud.decisions`
+and alerts, asynchronously; never in the response latency path):
+```bash
+kubectl -n fraud port-forward svc/fraud-decision-api 18080:8080
+curl -s -XPOST localhost:18080/api/v1/decisions -H 'content-type: application/json' -d '{
+  "txnId":"demo-1","accountId":"acct-watch-1","amountMinor":750000,"currency":"USD",
+  "merchantId":"m-1","countryCode":"US","channel":"card",
+  "occurredAt":"2026-12-25T00:00:00Z","cardToken":"tok"}'
+curl -s localhost:18080/api/v1/decisions/demo-1     # replay-window lookup
+```
+| Response | Meaning |
+|---|---|
+| 200 | decision JSON; `X-Decision-Id`; duplicates inside the replay window return the **original** decision with `X-Dedup-Replay: true` |
+| 400 | unparsable body, or missing `txnId`/`accountId` |
+| 404 | GET lookup outside the replay window (the decision remains in the audit chain) |
+| 409 | duplicate whose original decision was evicted from the replay window |
+| 503 | admission saturated (`fraud.api.max-concurrent` in flight) — `Retry-After: 1`; load is shed, not queued past the SLA |
+
+**Role split.** `make deploy-kind` runs two deployments from one image:
+`fraud-detector` (Kafka listener; lag-gated readiness; lag/HPA scaling) and
+`fraud-decision-api` (`FRAUD_INGEST_KAFKA_ENABLED=false`; no listener/watchdog; lag
+readiness short-circuits UP so stream backlog can never pull API pods out of the
+Service; CPU-based HPA — for a request-driven role CPU is the right signal).
+
+**Documented limitation.** Dedup and the replay window are per-pod (in-process). A
+retry that lands on a different replica can produce a second decision. Production
+fixes: key-affinity routing on `accountId` at the gateway, or a shared store
+(Redis / DB unique index on `txnId`). Out of scope here, stated on purpose.
+
 ## Configuration
 
 | Property / env | Default | Meaning |
@@ -165,6 +196,9 @@ deliberately never depends on broker state.
 | `fraud.rules.config-path` | `classpath:rules-default.yaml` (env `RULES_CONFIG_PATH`) | external rule graph; `file:` or a ConfigMap mount enables hot reload |
 | `fraud.rules.reload-ms` | `30000` | config revision poll interval |
 | `fraud.rules.watchlist-accounts` | `acct-watch-1, acct-watch-2` | list backing the `watchlist` node type |
+| `fraud.ingest.kafka.enabled` | `true` (env `FRAUD_INGEST_KAFKA_ENABLED`) | `false` = decision-api role: no listener/watchdog, lag readiness UP |
+| `fraud.api.max-concurrent` | `64` | sync API bounded concurrency; saturation → 503 + `Retry-After` |
+| `fraud.api.acquire-timeout-ms` | `50` | admission wait budget before shedding |
 
 Amounts are integer minor units everywhere; currency is ISO code; timestamps are UTC.
 No PAN or card data exists in this pipeline — `cardToken` only (PCI DSS).

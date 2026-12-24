@@ -45,6 +45,9 @@ spec:
     - from:
         - podSelector:
             matchLabels: { app: fraud-detector }
+        # decision-api role publishes decisions/alerts to the broker too
+        - podSelector:
+            matchLabels: { app: fraud-decision-api }
         # redpanda's own diagnostics (rpk) reach itself via the service name
         - podSelector:
             matchLabels: { app: redpanda }
@@ -56,6 +59,35 @@ spec:
       ports: [{ protocol: TCP, port: 9092 }, { protocol: TCP, port: 19092 }]
   egress:
     # default-deny applies to every pod in the namespace; redpanda still needs DNS
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports: [{ protocol: UDP, port: 53 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fraud-decision-api-rules
+  namespace: fraud
+spec:
+  podSelector:
+    matchLabels: { app: fraud-decision-api }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # kubelet probes + kubectl port-forward originate from the node subnet
+    - from:
+        - ipBlock: { cidr: 172.18.0.0/16 }
+      ports: [{ protocol: TCP, port: 8080 }]
+    # in-namespace callers (a future gateway/checkout service)
+    - from:
+        - podSelector: {}
+      ports: [{ protocol: TCP, port: 8080 }]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app: redpanda }
+      ports: [{ protocol: TCP, port: 9092 }]
     - to:
         - namespaceSelector: {}
           podSelector:

@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.ProducerFactory;
@@ -26,6 +27,7 @@ import io.micrometer.core.instrument.MeterRegistry;
  * idle periods have lag == 0 and no slow publishes, so they never fire.
  */
 @Component
+@ConditionalOnProperty(name = "fraud.ingest.kafka.enabled", havingValue = "true", matchIfMissing = true)
 public class ConsumerWatchdog {
 
     private static final Logger log = LoggerFactory.getLogger(ConsumerWatchdog.class);

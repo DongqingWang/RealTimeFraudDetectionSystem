@@ -50,7 +50,15 @@ fraud:
     watchlist-accounts:
       - acct-watch-1
       - acct-watch-2
+  api:
+    # sync decision facade (POST /api/v1/decisions): bounded-concurrency admission,
+    # saturation sheds with 503 + Retry-After instead of queueing past the SLA
+    max-concurrent: ${FRAUD_API_MAX_CONCURRENT:64}
+    acquire-timeout-ms: ${FRAUD_API_ACQUIRE_TIMEOUT_MS:50}
   ingest:
+    kafka:
+      # false = decision-api role: no listener/watchdog, lag readiness short-circuits UP
+      enabled: ${FRAUD_INGEST_KAFKA_ENABLED:true}
     sqs:
       enabled: ${SQS_INGEST_ENABLED:false}
       queue-name: fraud-transactions

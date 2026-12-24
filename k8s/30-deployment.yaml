@@ -29,9 +29,6 @@ spec:
             - configMapRef:
                 name: fraud-cloud-config
                 optional: true
-            - configMapRef:
-                name: fraud-cloud-config
-                optional: true
           env:
             - name: FRAUD_HEALTH_MAX-IDLE-SECONDS
               value: "20"

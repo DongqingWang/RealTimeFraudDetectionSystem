@@ -3,6 +3,7 @@ package com.acme.frauddetector.ingest;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
@@ -12,7 +13,10 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import tools.jackson.databind.ObjectMapper;
 
+// decision-api role (fraud.ingest.kafka.enabled=false) runs the sync facade only:
+// no listener container, no consumer in the group, no lag-gated readiness
 @Component
+@ConditionalOnProperty(name = "fraud.ingest.kafka.enabled", havingValue = "true", matchIfMissing = true)
 public class TransactionListener implements TransactionSource {
 
     private final ObjectMapper mapper;
