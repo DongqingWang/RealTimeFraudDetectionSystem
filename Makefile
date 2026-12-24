@@ -74,6 +74,19 @@ install-keda:
 	helm upgrade --install keda kedacore/keda --version $(KEDA_VERSION) \
 	  --namespace keda --create-namespace --wait --timeout 300s
 
+RATE ?= 2000
+DURATION ?= 30
+BROKERS ?= localhost:19092
+ACTUATOR ?= http://localhost:8080
+THREADS ?= 4
+
+## Load test, e.g. make load RATE=2000 DURATION=30 (needs a running app + broker).
+## Writes a committed markdown summary under tools/loadtest/results/.
+load:
+	$(MVN) -q test-compile exec:java -Dexec.classpathScope=test \
+	  -Dexec.mainClass=com.acme.frauddetector.tools.loadtest.LoadTest \
+	  -Dexec.args="rate $(RATE) duration $(DURATION) brokers $(BROKERS) actuator $(ACTUATOR) threads $(THREADS) sha $(shell git rev-parse --short HEAD) note $(NOTE)"
+
 chaos-restart:
 	bash tools/chaos/chaos-restart.sh
 
@@ -103,3 +116,4 @@ it-sqs:
 	docker compose up -d localstack
 	SQS_IT_ENDPOINT=http://localhost:4566 $(MVN) -B verify -Dit.test=SqsIngestIT \
 	  -Dtest=ZZZnone -Dsurefire.failIfNoSpecifiedTests=false
+NOTE ?=

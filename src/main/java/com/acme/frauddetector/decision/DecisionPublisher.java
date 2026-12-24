@@ -15,7 +15,6 @@ import tools.jackson.databind.ObjectMapper;
 public class DecisionPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(DecisionPublisher.class);
-    private static final int[] RETRY_BACKOFF_MS = {200, 800, 3200};
     private static final long SLOW_PUBLISH_MS = 2000;
 
     private final KafkaTemplate<String, String> kafka;
@@ -23,6 +22,7 @@ public class DecisionPublisher {
     private final String topic;
     private final Counter publishFailures;
     private final Counter publishSlow;
+    private final io.micrometer.core.instrument.Timer publishStage;
 
     public DecisionPublisher(KafkaTemplate<String, String> kafka, ObjectMapper mapper,
                              FraudProperties props, MeterRegistry metrics) {
@@ -34,42 +34,28 @@ public class DecisionPublisher {
         this.publishSlow = Counter.builder("fraud_publish_slow_total")
                 .description("publishes slower than 2s; bursts indicate a wedged producer")
                 .register(metrics);
+        this.publishStage = io.micrometer.core.instrument.Timer.builder("fraud_pipeline_seconds")
+                .tag("stage", "publish")
+                .register(metrics);
     }
 
     public void publish(Decision decision) {
         String payload = mapper.writeValueAsString(decision);
         long startNanos = System.nanoTime();
-        for (int attempt = 0; ; attempt++) {
-            try {
-                // keyed by accountId so downstream consumers see one account's decisions in order;
-                // bounded wait: a wedged producer must never freeze the listener thread
-                // (unbounded .get() once stalled a consumer into a rebalance loop)
-                kafka.send(topic, decision.accountId(), payload).get(5, java.util.concurrent.TimeUnit.SECONDS);
-                if ((System.nanoTime() - startNanos) / 1_000_000 > SLOW_PUBLISH_MS) {
-                    publishSlow.increment();
-                }
-                return;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("interrupted publishing decision " + decision.txnId(), e);
-            } catch (Exception e) {
-                if (attempt >= RETRY_BACKOFF_MS.length) {
-                    // the decision was made but not durably recorded: surface it, never hide it
-                    publishFailures.increment();
-                    log.error("decision publish failed after {} attempts txnId={} topic={}",
-                            attempt + 1, decision.txnId(), topic, e);
-                    return;
-                }
-                sleep(RETRY_BACKOFF_MS[attempt]);
+        // Async by design: a synchronous per-record ack would serialize broker fsync
+        // latency into the listener thread (~100ms/record on virtiofs-backed dev
+        // brokers). Durability trade-off is documented: the producer retries internally
+        // (delivery.timeout 30s) and flushes on shutdown; the authoritative audit chain
+        // is the S3 snapshot job plus reconciliation, not this topic alone.
+        kafka.send(topic, decision.accountId(), payload).whenComplete((result, ex) -> {
+            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000;
+            publishStage.record(elapsedMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (ex != null) {
+                publishFailures.increment();
+                log.error("decision publish failed txnId={} topic={}", decision.txnId(), topic, ex);
+            } else if (elapsedMs > SLOW_PUBLISH_MS) {
+                publishSlow.increment();
             }
-        }
-    }
-
-    private static void sleep(int millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+        });
     }
 }

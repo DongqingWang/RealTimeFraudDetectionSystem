@@ -46,6 +46,20 @@ make demo   # runs the service (test classpath on purpose) and pushes 20 seeded 
 # over-threshold (REVIEW) and watchlisted (BLOCK) transactions
 ```
 
+## Performance (measured, not extrapolated)
+
+Authoring machine: shared 4-CPU colima VM, single app instance, single-node Redpanda,
+listener concurrency 3. `make load RATE=400 DURATION=30` (below capacity):
+**12 000/12 000 decided, lost=0 dup=0; e2e p50 18.8 ms / p95 25.1 ms / p99 28.3 ms**;
+stage means: deserialize 63 µs, rules 55 µs, publish 5.3 ms.
+`make load RATE=2000 DURATION=30` (~4× single-instance capacity): 60 000/60 000 decided,
+lost=0 dup=0, drain-bound at ~320 rec/s; e2e percentiles are queueing-dominated by
+construction and are reported as such. Full summaries with environment blocks,
+reproduce commands and measurement caveats (including the dev-broker post-hoc eviction
+artifact) live in [tools/loadtest/results/](tools/loadtest/results/).
+No throughput or latency number appears anywhere in this repo without the run that
+produced it.
+
 ## Test data (load & chaos)
 
 The data factory ([OCB-4-6](docs/tickets/OCB-4-6-data-factory.md)) generates

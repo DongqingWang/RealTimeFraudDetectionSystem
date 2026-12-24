@@ -1,6 +1,26 @@
 # OCB-4-5 — Measurement, metrics, docs polish, demo
 
-**Status:** TODO · **Commit:** — · **Depends on:** OCB-4-4
+**Status:** DONE · **Commit:** see BOARD · **Depends on:** OCB-4-4
+
+## Measured results (2026-12-24, protocol in the result files)
+- Below capacity (RATE=400×30s): 12 000/12 000 lost=0 dup=0; e2e p50 18.8 ms,
+  p95 25.1 ms, p99 28.3 ms; stages deserialize 63 µs / rules 55 µs / publish 5.3 ms.
+- Oversubscribed (RATE=2000×30s, ~4× single-instance capacity): 60 000/60 000 lost=0
+  dup=0, drain-bound ~320 rec/s; e2e queueing-dominated, labeled as such.
+- `MetricsExposureIT` asserts every `fraud_*` metric over `/actuator/metrics` and the
+  e2e percentiles over `/actuator/prometheus` (actuator JSON carries no quantiles).
+- `docs/demo-script.md` delivers the ≤3-minute recording script + checklist.
+
+## Deviations / findings recorded
+- Publish is async with callback counters (a synchronous per-record ack serialized
+  broker fsync latency into the listener thread: ~10–300 rec/s). The durability
+  trade-off is documented in `DecisionPublisher` and README: the authoritative audit
+  chain is the S3 snapshot job plus reconciliation, with producer-internal retries and
+  flush-on-shutdown covering the decisions topic.
+- Micrometer does not double the `_seconds` suffix: pipeline timers export as
+  `fraud_pipeline_seconds_sum/_count`, not `..._seconds_seconds_...`.
+- Dev-broker post-hoc eviction (see caveats in the result files): verifies are in-run;
+  the protocol (fresh broker, single app instance) is written into every summary.
 
 ## Objective
 Replace adjectives with numbers and finish the deliverable as a reviewer experiences it:

@@ -57,6 +57,13 @@ public class LagReadinessIndicator implements HealthIndicator {
         this.maxLag = maxLag;
         this.maxIdleSeconds = maxIdleSeconds;
         this.meterRegistry = meterRegistry;
+        MeterRegistry registry = meterRegistry.getIfAvailable();
+        if (registry != null) {
+            io.micrometer.core.instrument.Gauge.builder("fraud_consumer_lag", this,
+                            indicator -> (double) Math.max(0, indicator.currentLag()))
+                    .description("consumer group lag; unreachable broker reports 0 here, readiness carries the detail")
+                    .register(registry);
+        }
         Properties adminProps = new Properties();
         adminProps.put("bootstrap.servers", bootstrap);
         adminProps.put("request.timeout.ms", "3000");

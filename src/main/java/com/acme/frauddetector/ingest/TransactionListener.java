@@ -1,26 +1,30 @@
 package com.acme.frauddetector.ingest;
 
+import java.util.concurrent.TimeUnit;
+
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 
 import com.acme.frauddetector.domain.Transaction;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import tools.jackson.databind.ObjectMapper;
 
 @Component
 public class TransactionListener implements TransactionSource {
 
-    private static final Logger log = LoggerFactory.getLogger(TransactionListener.class);
-
     private final ObjectMapper mapper;
     private final TransactionProcessor processor;
+    private final Timer deserializeStage;
 
-    public TransactionListener(ObjectMapper mapper, TransactionProcessor processor) {
+    public TransactionListener(ObjectMapper mapper, TransactionProcessor processor, MeterRegistry metrics) {
         this.mapper = mapper;
         this.processor = processor;
+        this.deserializeStage = Timer.builder("fraud_pipeline_seconds")
+                .tag("stage", "deserialize")
+                .register(metrics);
     }
 
     @Override
@@ -30,8 +34,10 @@ public class TransactionListener implements TransactionSource {
 
     @KafkaListener(topics = "${fraud.topics.transactions}")
     public void onRecord(ConsumerRecord<String, String> record, Acknowledgment ack) {
+        long t0 = System.nanoTime();
         // deserialization failures propagate to the error handler: bounded retry, then DLQ
         Transaction txn = mapper.readValue(record.value(), Transaction.class);
+        deserializeStage.record(System.nanoTime() - t0, TimeUnit.NANOSECONDS);
         processor.process(txn, record.timestamp());
         ack.acknowledge();
     }
