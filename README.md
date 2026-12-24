@@ -11,7 +11,8 @@
 
 > Every badge is a **measured** result with a committed run behind it (see
 > [Performance](#performance) and [Failure injection](#failure-injection)); numbers are
-> as of commit `fe40060` (2026-12-25). Coverage is JaCoCo line coverage over
+> as of 2026-12-25 (the run summaries and tickets below are the sources of record).
+> Coverage is JaCoCo line coverage over
 > `src/main/java`: unit + EmbeddedKafka ITs + the LocalStack ITs combined — reproduce
 > with `mvn clean verify && make it-sqs && mvn jacoco:report`
 > (`target/site/jacoco/index.html`). Without the LocalStack leg the number is 66.4%
