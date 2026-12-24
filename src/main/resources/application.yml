@@ -23,11 +23,15 @@ fraud:
   topics:
     transactions: fraud.transactions
     decisions: fraud.decisions
+    alerts: fraud.alerts
     partitions: 3
     replication: 1
   rules:
     config-path: ${RULES_CONFIG_PATH:classpath:rules-default.yaml}
     reload-ms: 30000
+    lateness-ms: 30000
+    watchlist-path: ${WATCHLIST_PATH:classpath:watchlist-default.csv}
+    watchlist-reload-ms: 60000
     watchlist-accounts:
       - acct-watch-1
       - acct-watch-2

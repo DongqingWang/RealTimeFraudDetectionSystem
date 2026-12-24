@@ -42,8 +42,8 @@ class RuleConfigReloadTest {
 
     private static RuleEngineProvider provider(Path configPath) {
         FraudProperties props = new FraudProperties(
-                new Topics("t", "d", 1, (short) 1),
-                new Rules("file:" + configPath, 30_000, List.of()),
+                new Topics("t", "d", "a", 1, (short) 1),
+                new Rules("file:" + configPath, 30_000, 30_000, "classpath:watchlist-default.csv", 60_000, List.of()),
                 new Demo(new Source(false, 0, 100_000)));
         RuleConfigSource source = new RuleConfigSource(new DefaultResourceLoader(), props);
         return new RuleEngineProvider(source, new NodeTypes(new Watchlist(props)), null);

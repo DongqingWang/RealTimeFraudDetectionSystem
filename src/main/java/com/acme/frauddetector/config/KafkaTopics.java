@@ -21,4 +21,16 @@ class KafkaTopics {
         Topics t = props.topics();
         return TopicBuilder.name(t.decisions()).partitions(t.partitions()).replicas(t.replication()).build();
     }
+
+    @Bean
+    NewTopic alertsTopic(FraudProperties props) {
+        Topics t = props.topics();
+        return TopicBuilder.name(t.alerts()).partitions(t.partitions()).replicas(t.replication()).build();
+    }
+
+    @Bean
+    NewTopic transactionsDlqTopic(FraudProperties props) {
+        Topics t = props.topics();
+        return TopicBuilder.name(props.dlqTopic()).partitions(t.partitions()).replicas(t.replication()).build();
+    }
 }

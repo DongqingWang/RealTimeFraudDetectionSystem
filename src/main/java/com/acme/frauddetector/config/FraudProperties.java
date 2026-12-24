@@ -7,10 +7,20 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "fraud")
 public record FraudProperties(Topics topics, Rules rules, Demo demo) {
 
-    public record Topics(String transactions, String decisions, int partitions, short replication) {
+    public String dlqTopic() {
+        return topics.transactions() + ".dlq";
     }
 
-    public record Rules(String configPath, long reloadMs, List<String> watchlistAccounts) {
+    public record Topics(String transactions, String decisions, String alerts,
+                         int partitions, short replication) {
+    }
+
+    public record Rules(String configPath,
+                        long reloadMs,
+                        long latenessMs,
+                        String watchlistPath,
+                        long watchlistReloadMs,
+                        List<String> watchlistAccounts) {
     }
 
     public record Demo(Source source) {

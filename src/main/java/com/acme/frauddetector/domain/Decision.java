@@ -11,5 +11,9 @@ public record Decision(String decisionId,
                        List<RuleHit> matchedRules,
                        String ruleSetVersion,
                        long latencyMs,
+                       long e2eLatencyMs,
+                       String latencySource,
+                       boolean correction,
+                       String correctionOf,
                        Instant decidedAt) {
 }

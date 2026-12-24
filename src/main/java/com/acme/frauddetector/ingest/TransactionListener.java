@@ -7,8 +7,12 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 
+import com.acme.frauddetector.decision.DedupGate;
 import com.acme.frauddetector.decision.DecisionService;
+import com.acme.frauddetector.domain.Decision;
 import com.acme.frauddetector.domain.Transaction;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import tools.jackson.databind.ObjectMapper;
 
 @Component
@@ -18,23 +22,47 @@ public class TransactionListener {
 
     private final ObjectMapper mapper;
     private final DecisionService decisionService;
+    private final DedupGate dedup;
+    private final EventClock eventClock;
+    private final AccountIndex accountIndex;
+    private final Counter dedupHits;
+    private final Counter lateEvents;
 
-    public TransactionListener(ObjectMapper mapper, DecisionService decisionService) {
+    public TransactionListener(ObjectMapper mapper, DecisionService decisionService, DedupGate dedup,
+                               EventClock eventClock, AccountIndex accountIndex, MeterRegistry metrics) {
         this.mapper = mapper;
         this.decisionService = decisionService;
+        this.dedup = dedup;
+        this.eventClock = eventClock;
+        this.accountIndex = accountIndex;
+        this.dedupHits = Counter.builder("fraud_dedup_total").register(metrics);
+        this.lateEvents = Counter.builder("fraud_late_total").register(metrics);
     }
 
     @KafkaListener(topics = "${fraud.topics.transactions}")
     public void onRecord(ConsumerRecord<String, String> record, Acknowledgment ack) {
-        try {
-            Transaction txn = mapper.readValue(record.value(), Transaction.class);
-            decisionService.decide(txn);
-        } catch (Exception ex) {
-            // commit 1: log+commit so one bad record cannot stall the partition;
-            // bounded retry + DLQ lands in commit 2
-            log.error("undecidable record topic={} partition={} offset={}",
-                    record.topic(), record.partition(), record.offset(), ex);
+        // deserialization failures propagate to the error handler: bounded retry, then DLQ
+        Transaction txn = mapper.readValue(record.value(), Transaction.class);
+
+        String prior = dedup.reserve(txn.txnId());
+        if (prior != null) {
+            dedupHits.increment();
+            log.info("duplicate txnId={} suppressed (first decision {})", txn.txnId(), prior);
+            ack.acknowledge();
+            return;
         }
+
+        Decision decision;
+        if (eventClock.isLate(txn.occurredAt())) {
+            lateEvents.increment();
+            decision = decisionService.decide(txn, record.timestamp(), true,
+                    accountIndex.latestDecisionId(txn.accountId()));
+        } else {
+            decision = decisionService.decide(txn, record.timestamp(), false, null);
+            eventClock.advance(txn.occurredAt());
+        }
+        dedup.bind(txn.txnId(), decision.decisionId());
+        accountIndex.record(txn.accountId(), decision.decisionId());
         ack.acknowledge();
     }
 }

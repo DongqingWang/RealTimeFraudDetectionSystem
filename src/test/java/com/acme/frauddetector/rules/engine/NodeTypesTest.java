@@ -20,8 +20,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class NodeTypesTest {
 
     private static final FraudProperties PROPS = new FraudProperties(
-            new Topics("t", "d", 1, (short) 1),
-            new Rules("classpath:rules-default.yaml", 30_000, List.of("acct-watch-1")),
+            new Topics("t", "d", "a", 1, (short) 1),
+            new Rules("classpath:rules-default.yaml", 30_000, 30_000, "classpath:watchlist-default.csv", 60_000, List.of("acct-watch-1")),
             new Demo(new Source(false, 0, 100_000)));
 
     private static Transaction txn(long amount, String account) {

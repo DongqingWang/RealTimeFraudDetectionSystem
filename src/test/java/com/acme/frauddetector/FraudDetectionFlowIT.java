@@ -71,6 +71,11 @@ class FraudDetectionFlowIT {
         assertThat(decisions.get("it-1").matchedRules()).isEmpty();
         assertThat(decisions.values())
                 .allSatisfy(d -> assertThat(d.ruleSetVersion()).isEqualTo("rs-1"));
+        assertThat(decisions.values())
+                .allSatisfy(d -> {
+                    assertThat(d.e2eLatencyMs()).isGreaterThanOrEqualTo(0);
+                    assertThat(d.latencySource()).isEqualTo("record");
+                });
     }
 
     private Map<String, Decision> consumeDecisions(int expected, Duration timeout) throws Exception {
