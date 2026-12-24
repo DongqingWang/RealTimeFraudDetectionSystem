@@ -190,7 +190,7 @@ results (each backed by the linked ticket / audit record):
 |---|---|---|
 | `probe-semantics` | lag > budget ⇒ readiness NotReady; broker loss ⇒ NotReady; **liveness never restarts on broker state** (0 restarts) | readiness recovers after drain / broker return |
 | `chaos-restart` (pod kill under 10 000-record stream) | 10 000/10 000 decided, lost=0 dup=0 | **6 s** (audit rerun; 11 s in the original OCB-4-3 run) |
-| `chaos-node` (node drain) | PDB respected, lost=0 dup=0 | ~11 s (OCB-4-3) |
+| `chaos-node` (node drain, 10 000-record stream) | 10 000/10 000 decided, PDB respected, lost=0 dup=0 | reschedule 11 s (original OCB-4-3 run) / **66 s** (2026-12-25 audit rerun, node co-hosting LocalStack + api role) |
 | `chaos-network` (full broker recreation mid-stream) | outage batch 2 000/2 000 + post-recovery probe 500/500, lost=0 dup=0 | — |
 | `recovery-slo` (broker Ready → first decision) | fails the build above SLO 120 s | **8 s** (OCB-4-8 run) / **15 s** (audit rerun on a fresh cluster) |
 

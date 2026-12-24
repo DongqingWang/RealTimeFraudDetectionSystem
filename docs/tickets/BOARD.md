@@ -28,7 +28,12 @@ demo/loadtest entries, asserted after `clean`); 1M file gen; 200k stream + verif
 deploy-kind → deploy-cloud → probe-semantics PASS → chaos-restart PASS (recovery 6s,
 10000/10000 lost=0) → verify-cloud PASS (queue / 16 write-once objects / 184 CW events) →
 recovery-slo PASS (15s ≤ SLO 120s; the 8s in OCB-4-8 is that run's measurement) →
-chaos-network PASS (2000/2000 + 500/500 lost=0 dup=0). KEDA re-install blocked by ghcr
+chaos-network PASS (2000/2000 + 500/500 lost=0 dup=0) → chaos-node PASS on rerun
+(10000/10000 lost=0 dup=0, reschedule 66s vs 11s original — the drained node also
+hosted LocalStack + the decision-api role; both numbers measured). Post-OCB-4-9
+from-scratch rerun: `kind delete` + `make deploy-kind` brings up both roles
+(2+2 pods), sync API returns 200 BLOCK score 90 via port-forward, 2000/2000
+stream lost=0 dup=0, both HPA targets live (api 4%/70%, detector 13%/70%). KEDA re-install blocked by ghcr
 blob-CDN unreachability at audit time (baseline HPA + vendored metrics-server used
 instead; KEDA path unchanged in git). Fixes the audit forced:
 datagen/verify broker defaults 9092→19092 (9092 is the in-cluster listener, unreachable
