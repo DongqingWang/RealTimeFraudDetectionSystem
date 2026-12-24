@@ -7,15 +7,16 @@ coding agent: objective, binding design decisions, acceptance criteria, verifica
 |---|---|---|---|---|
 | [OCB-4-1](OCB-4-1-walking-skeleton.md) | Walking skeleton: ingest → rules → decisions | **DONE** | `ee4f0bb` | `mvn verify` (7 unit + 1 EmbeddedKafka IT) |
 | [OCB-4-2](OCB-4-2-message-semantics.md) | Dedup, retry+DLQ, watermark & corrections, watchlist reload + shadow, **alerting, e2e latency, logging IT** | **DONE** | `2eb472d` | `mvn clean verify` (18 unit + 6 IT) |
-| [OCB-4-3](OCB-4-3-infra-and-resilience.md) | kind manifests, probe semantics, visible HPA + KEDA, PDB/netpol, chaos assertions | TODO | — | — |
+| [OCB-4-3](OCB-4-3-infra-and-resilience.md) | kind manifests, probe semantics, visible HPA + KEDA, PDB/netpol, chaos assertions | **DONE** | `19726c4` | probe-semantics / chaos-restart / chaos-node PASS (lost=0 dup=0, recovery 11s); compose 20000/20000 |
+| [OCB-4-8](OCB-4-8-publish-stall-after-broker-recreation.md) | Open finding: ~5s-per-send stall after broker pod recreation | **OPEN** | — | found by chaos-network 2026-12-24 |
 | [OCB-4-4](OCB-4-4-cloud-services-surface.md) | LocalStack surface: **SQS ingest adapter**, S3 audit sink, CloudWatch Logs pipeline, cloud appendix | TODO | — | — |
 | [OCB-4-5](OCB-4-5-measurement-and-delivery.md) | Load test (e2e latency headline), metrics, docs polish, demo | TODO | — | — |
 | [OCB-4-6](OCB-4-6-data-factory.md) | Synthetic data factory & load/chaos harness (bitset manifests, Zipfian hot accounts, class mixes) | **DONE** | `da27eef` | `mvn verify` (14 unit + 2 IT incl. DataGenStreamIT) + 1M-record measurement |
 | [OCB-4-7](OCB-4-7-rule-dag-external-config.md) | Declarative rule DAG + external hot-reloadable config (parallel waves, prune, shadow) | **DONE** | `ab5d738` | `mvn clean verify` (17 unit + 2 IT) |
 
-Planned sequence: 4-7 (done) → 4-2 (done) → **4-3 next** → 4-4 → 4-5 (4-3 chaos assertions
-and 4-5 load reports both consume the 4-6 harness; 4-2 registered stateful node types
-into the 4-7 engine registry).
+Planned sequence: 4-7, 4-2, 4-3 done → **4-4 next** → 4-5; 4-8 open (found by 4-3's
+chaos-network; owns the post-broker-recreation publish stall). 4-5 load reports consume
+the 4-6 harness; 4-4 consumes LocalStack.
 
 ## Rules of the board
 

@@ -3,7 +3,7 @@
 Living document. Updated at every commit; the "as of" marker below must always point at the
 latest commit that changed the system.
 
-**As of commit:** `2eb472d` (OCB-4-2)
+**As of commit:** `19726c4` (OCB-4-3)
 
 ## 1. System context
 
@@ -35,7 +35,9 @@ producer (payment rail / demo source)
 | `TransactionListener` | consume, deserialize, drive decision, commit offset | at-least-once; dedup lands in OCB-4-2 |
 | `CompiledRuleSet` (OCB-4-7) | compiled rule DAG: parallel waves, serial deps, prune-on-hit | immutable per config version |
 | `RuleEngineProvider` (OCB-4-7) | hot-reload holder: parse→compile→atomic swap; bad config keeps previous | `fraud_rules_reload_total` |
-| `RuleConfigSource` (OCB-4-7) | rules YAML from classpath/file/ConfigMap mount (`RULES_CONFIG_PATH`) | revision-polled || `Watchlist` | immutable snapshot behind `AtomicReference` | hot path never blocks; reload in OCB-4-2 |
+| `RuleConfigSource` (OCB-4-7) | rules YAML from classpath/file/ConfigMap mount (`RULES_CONFIG_PATH`) | revision-polled |
+| `LagReadinessIndicator` (OCB-4-3) | readiness = group STABLE + lag ≤ budget + poll freshness | liveness stays broker-free |
+| `ConsumerWatchdog` (OCB-4-3) | lag>0 + two ticks of zero progress ⇒ restart listener containers | `fraud_consumer_watchdog_restarts_total` || `Watchlist` | immutable snapshot behind `AtomicReference` | hot path never blocks; reload in OCB-4-2 |
 | `DecisionService` | score → `Decision`, measure latency, publish | single serialization point for the decision |
 | `DecisionPublisher` | write decision record, keyed by accountId | per-account ordering for downstream |
 | `SyntheticSource` | demo/verification traffic, gated by property | disabled by default |

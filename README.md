@@ -100,7 +100,11 @@ make chaos-network     # broker outage under live stream: producer buffers, zero
 ```
 Every chaos script streams via the datagen harness and ends with `make verify-data`
 (BitSet manifest diff), so resilience is an assertion, not a claim. Measured results are
-recorded in [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md).
+recorded in [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md): probe-semantics,
+chaos-restart and chaos-node PASS with lost=0/dup=0 and ~11s recovery; chaos-network
+proves survival and readiness semantics, while its post-recovery lossless branch is
+tracked as open finding [OCB-4-8](docs/tickets/OCB-4-8-publish-stall-after-broker-recreation.md)
+(a ~5s-per-send stall after broker pod recreation) instead of being asserted away.
 
 ### Local cloud-services surface: LocalStack (SQS ingest, S3 audit, CloudWatch Logs)
 Lands with [OCB-4-4](docs/tickets/OCB-4-4-cloud-services-surface.md); the same manifests
