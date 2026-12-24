@@ -1,16 +1,54 @@
 # fraud-detector
 
-Real-time, rule-based fraud detection over a Kafka transaction stream.
+![build](https://img.shields.io/badge/build-passing-brightgreen)
+![coverage](https://img.shields.io/badge/line_coverage-79.2%25-yellowgreen)
+![tests](https://img.shields.io/badge/tests-36_passing-brightgreen)
+![e2e p50](https://img.shields.io/badge/e2e_p50-18.8_ms-blue)
+![chaos](https://img.shields.io/badge/chaos-lost%3D0_dup%3D0-success)
+![recovery](https://img.shields.io/badge/broker_recovery-8s_vs_SLO_120s-blue)
+![java](https://img.shields.io/badge/Java-21-orange)
+![boot](https://img.shields.io/badge/Spring_Boot-4.2.1-6DB33F)
+
+> Every badge is a **measured** result with a committed run behind it (see
+> [Performance](#performance) and [Failure injection](#failure-injection)); numbers are
+> as of commit `fe40060` (2026-12-25). Coverage is JaCoCo line coverage over
+> `src/main/java`: unit + EmbeddedKafka ITs + the LocalStack ITs combined — reproduce
+> with `mvn clean verify && make it-sqs && mvn jacoco:report`
+> (`target/site/jacoco/index.html`). Without the LocalStack leg the number is 66.4%
+> (the cloud surface self-disables without an endpoint). Nothing in this repo claims
+> an unmeasured number.
+
+Real-time, rule-based fraud detection over a Kafka transaction stream — async pipeline
+plus a synchronous decision API over the same engine.
 Java 21 · Spring Boot 4 · Kubernetes (kind) + LocalStack · **no cloud spend**.
 
 Transactions arrive on `fraud.transactions`; the service evaluates a versioned rule set
 (amount threshold, watchlist) and publishes an immutable, self-explaining decision
 (`APPROVE` / `REVIEW` / `BLOCK` plus matched rules, rule-set version and evidence) to
-`fraud.decisions`.
+`fraud.decisions`. Clients that cannot wait for the stream call
+[`POST /api/v1/decisions`](#synchronous-decision-api) and get the decision inline.
 
 Design rationale, component map and quality-attribute status live in
 [docs/architecture.md](docs/architecture.md). Delivery tracking and per-commit work
 orders live in [docs/tickets/BOARD.md](docs/tickets/BOARD.md).
+
+## Contents
+
+- [Prerequisites](#prerequisites)
+- [How to test](#how-to-test)
+- [Performance](#performance)
+- [Test data](#test-data)
+- [How to deploy](#how-to-deploy)
+  - [Local single process](#local-single-process)
+  - [Local kind cluster](#local-kind-cluster)
+  - [Failure injection](#failure-injection)
+  - [LocalStack cloud surface](#localstack-cloud-surface)
+  - [Health endpoints](#health-endpoints)
+  - [Synchronous decision API](#synchronous-decision-api)
+- [Configuration](#configuration)
+- [Rule configuration](#rule-configuration)
+- [Assumptions and open questions](#assumptions-and-open-questions)
+- [Current limitations](#current-limitations)
 
 ## Prerequisites
 
@@ -31,36 +69,56 @@ What each layer proves:
 
 | Layer | Command | Proves |
 |---|---|---|
-| Rule logic & boundaries | `mvn test` | threshold is strictly-greater; score bands map to outcomes; watchlist evidence carries list version |
+| Rule logic & boundaries | `mvn test` | threshold is strictly-greater; score bands map to outcomes; watchlist evidence carries list version; admission saturation/release |
 | End-to-end pipeline | `mvn verify` | 4 transactions (normal / over-threshold / watchlisted / boundary) each receive **exactly one** decision with the expected outcome, through a real Kafka broker |
 | Message semantics (dup/DLQ/late/shadow), alerting, logging contract | `mvn verify` | proven by `MessageSemanticsIT`, `ShadowModeIT`, `DecisionLoggingIT` |
-| Failure injection (pod/broker/node) | `make chaos-*` | lands with [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md): zero loss, zero duplicate decisions, recovery time |
-| Performance (end-to-end latency headline) | `make load` | lands with [OCB-4-5](docs/tickets/OCB-4-5-measurement-and-delivery.md); measured numbers only |
+| Sync API contract | `mvn verify` | `DecisionApiIT` (inline decision + audit chain, idempotent replay, HTTP+Kafka dual-path single decision, 400/409/503) + `DecisionApiRoleIT` (listener-off role) |
+| Cloud surface (SQS/S3/CW) | `make it-sqs` + `make verify-cloud` | `SqsIngestIT` endpoint-driven; in-cluster LocalStack assertions |
+| Failure injection (pod/broker/node) | `make chaos-*` | zero loss, zero duplicate decisions, bounded recovery — [results table](#failure-injection) |
+| Performance | `make load` | committed run summaries — [results table](#performance) |
 
 Manual smoke test of the decision path:
 
 ```bash
-make up     # starts Redpanda (lands with OCB-4-3; until then any local Kafka on :9092)
+make up     # host Redpanda via docker compose (external listener localhost:19092)
 make demo   # packages the jar, runs it, pushes 20 seeded txns, prints decisions
 # watch logs for "decision txnId=… outcome=…"; the seeded mix (seed 42) contains
 # over-threshold (REVIEW) and watchlisted (BLOCK) transactions
 ```
 
-## Performance (measured, not extrapolated)
+## Performance
 
 Authoring machine: shared 4-CPU colima VM, single app instance, single-node Redpanda,
-listener concurrency 3. `make load RATE=400 DURATION=30` (below capacity):
-**12 000/12 000 decided, lost=0 dup=0; e2e p50 18.8 ms / p95 25.1 ms / p99 28.3 ms**;
-stage means: deserialize 63 µs, rules 55 µs, publish 5.3 ms.
-`make load RATE=2000 DURATION=30` (~4× single-instance capacity): 60 000/60 000 decided,
-lost=0 dup=0, drain-bound at ~320 rec/s; e2e percentiles are queueing-dominated by
-construction and are reported as such. Full summaries with environment blocks,
-reproduce commands and measurement caveats (including the dev-broker post-hoc eviction
-artifact) live in [tools/loadtest/results/](tools/loadtest/results/).
+listener concurrency 3. Both runs decided **every** record with zero loss and zero
+duplicates; full summaries with environment blocks, reproduce commands and measurement
+caveats (including the dev-broker post-hoc eviction artifact) are committed under
+[tools/loadtest/results/](tools/loadtest/results/).
+
+| Run | Sent → decided | lost / dup | Achieved decide rate | e2e p50 | e2e p95 | e2e p99 |
+|---|---|---|---|---|---|---|
+| Below capacity (`make load RATE=400 DURATION=30`) | 12 000 → 12 000 | 0 / 0 | 307.7 rec/s | **18.8 ms** | 25.1 ms | 28.3 ms |
+| 4× oversubscribed (`make load RATE=2000 DURATION=30`) | 60 000 → 60 000 | 0 / 0 | 320.9 rec/s (drain-bound) | † | † | † |
+
+† the oversubscribed run's percentile scrape was queueing-dominated and is **not
+reportable as latency** (recorded as 0.0 in that run's summary — an artifact, flagged in
+its caveats; the honest headline there is *the topic absorbed a 4× burst with zero loss*,
+not a latency claim).
+
+```
+e2e latency, below-capacity run (ms)      0        10        20        30
+p50  ███████████████████ 18.8
+p95  █████████████████████████ 25.1
+p99  ████████████████████████████ 28.3
+```
+
+Stage means (below-capacity run): deserialize **63 µs** · rules **55 µs** · publish
+(async hand-off) **5.3 ms**. Sync API inline decision measured **2 ms rule latency /
+4 ms e2e** on the cluster (OCB-4-9 ticket, live run).
+
 No throughput or latency number appears anywhere in this repo without the run that
 produced it.
 
-## Test data (load & chaos)
+## Test data
 
 The data factory ([OCB-4-6](docs/tickets/OCB-4-6-data-factory.md)) generates
 reproducible, assertion-friendly traffic at any volume:
@@ -82,22 +140,23 @@ packaged into the boot jar or the deployed image — load tooling is not product
 Record classes (`normal/over/watch/late/dup/malformed/poison`) are mixed by ratio;
 accounts follow a Zipfian curve with an exact hot-account share so partition skew is
 exercised. `txnId = <batchId>-<seq>`, which is what makes zero-loss/zero-dup assertions
-possible during chaos runs. Duplicate-decision assertions are meaningful once OCB-4-2
-(dedup) lands; before that, run chaos with `--dup-rate 0`.
+possible during chaos runs; duplicate-decision assertions exercise the OCB-4-2 dedup gate.
 
 ## How to deploy
 
-### Local, single process (development & CI)
+### Local single process
+
 ```bash
 make test   # no broker needed: EmbeddedKafka
 make run    # needs a broker at KAFKA_BOOTSTRAP_SERVERS (default localhost:19092 (compose external listener))
 ```
 
-### Local cluster: kind + in-cluster Redpanda (cluster & resilience)
+### Local kind cluster
+
 ```bash
 make up            # optional: Redpanda on the host via docker compose (digest-pinned)
 make deploy-kind   # 4-node kind cluster (zone-labeled), StatefulSet Redpanda with PVC,
-                   # app manifests: Deployment/Service/PDB/netpol + scaling (below)
+                   # both app roles, metrics-server: Deployment/Service/PDB/netpol + scaling (below)
 make install-keda   # drops the baseline CPU HPA first (KEDA webhook forbids two
                     # scalers on one workload), then installs the operator
 kubectl apply -f k8s/70-scaledobject.yaml   # lag-based autoscaling (KEDA materializes an HPA)
@@ -109,26 +168,38 @@ materializes the HPA object) when KEDA is present, and the baseline CPU HPA othe
 `deploy-kind` also installs metrics-server (`k8s/65-metrics-server.yaml`, vendored from
 the upstream v0.7.2 release, image mirror-pinned): kind does not ship it, and without it
 the HPA CPU target reads `<unknown>` forever. Expect targets ~30s after rollout:
-`kubectl -n fraud get hpa`.
+`kubectl -n fraud get hpa` (measured on the audit cluster: detector `7%/70%`,
+decision-api `2%/70%`).
 
-### Failure injection (resilience evidence)
+### Failure injection
+
 ```bash
 make probe-semantics   # lag over budget => NotReady; broker loss => NotReady; liveness holds
-make chaos-restart     # kill app pods under live stream: lost=0 dup=0, recovery < 60s
+make chaos-restart     # kill app pods under live stream: lost=0 dup=0
 make chaos-node        # drain the node hosting an app pod: PDB respected, lost=0 dup=0
 make chaos-network     # broker outage under live stream: producer buffers, zero loss after heal
-make recovery-slo      # broker Ready -> first decision after recreation (SLO 120s; measured 8s)
+make recovery-slo      # broker Ready -> first decision after recreation (SLO 120s)
 ```
-Every chaos script streams via the datagen harness and ends with `make verify-data`
-(BitSet manifest diff), so resilience is an assertion, not a claim. Measured results are
-recorded in [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md): probe-semantics,
-chaos-restart, chaos-node and chaos-network all PASS with lost=0/dup=0 (chaos-network
-across a full broker recreation). The one open item is
-[OCB-4-8](docs/tickets/OCB-4-8-publish-stall-after-broker-recreation.md): post-recreation
-consumption recovery takes ~2–4 minutes in this environment — an SLO/improvement track,
-not a correctness defect (zero loss is proven once windows cover recovery).
+Every chaos script streams via the datagen harness and ends with a manifest-diff
+verification (BitSet sent-seqs), so resilience is an assertion, not a claim. Measured
+results (each backed by the linked ticket / audit record):
 
-### Local cloud-services surface: LocalStack (SQS ingest, S3 audit, CloudWatch Logs)
+| Experiment | Assertion | Recovery (measured) |
+|---|---|---|
+| `probe-semantics` | lag > budget ⇒ readiness NotReady; broker loss ⇒ NotReady; **liveness never restarts on broker state** (0 restarts) | readiness recovers after drain / broker return |
+| `chaos-restart` (pod kill under 10 000-record stream) | 10 000/10 000 decided, lost=0 dup=0 | **6 s** (audit rerun; 11 s in the original OCB-4-3 run) |
+| `chaos-node` (node drain) | PDB respected, lost=0 dup=0 | ~11 s (OCB-4-3) |
+| `chaos-network` (full broker recreation mid-stream) | outage batch 2 000/2 000 + post-recovery probe 500/500, lost=0 dup=0 | — |
+| `recovery-slo` (broker Ready → first decision) | fails the build above SLO 120 s | **8 s** (OCB-4-8 run) / **15 s** (audit rerun on a fresh cluster) |
+
+The earlier "2–4 minute recovery / lost>0" readings were root-caused as observer
+artifacts (a dead `kubectl port-forward` after pod recreation, sync-publish fsync
+serialization, and dev-broker segment eviction) — evidence chain in
+[OCB-4-8](docs/tickets/OCB-4-8-publish-stall-after-broker-recreation.md); there was
+never application-level loss.
+
+### LocalStack cloud surface
+
 ```bash
 make up             # host: Redpanda + LocalStack (digest-pinned images)
 make it-sqs         # SqsIngestIT: SQS ingest, dual-source dedup, CW log shipping
@@ -143,22 +214,25 @@ endpoint-driven via `SQS_IT_ENDPOINT`, self-disabling without it). Logs reach Cl
 Logs through an in-app shipper (logback appender → batched PutLogEvents); a Fluent Bit
 DaemonSet was tried first and rejected — plugin endpoint/use_tls quirks plus kind's
 sparse `/var/log/containers` symlinks made it untestable here (findings in OCB-4-4).
+Measured on a fresh audit cluster: queue OK / 16 write-once audit objects / 184 CW
+events (`make verify-cloud`).
 Real-cloud deltas (EKS/GKE/ACK: IRSA/Workload Identity/RRSA, MSK/PubSub/Ali MS, S3/GCS/OSS,
 CloudWatch/Stackdriver/SLS) are reviewed but **UNTESTED — no cloud budget**, documented in
 [docs/cloud-appendix.md](docs/cloud-appendix.md).
 The manifests are cloud-agnostic: on a real cluster only the bootstrap-server ConfigMap
-and the S3 endpoint change. There is no cloud budget for this assignment, so AWS/GCP/Ali
-deployment is intentionally not exercised; nothing in the manifests assumes a provider.
+and the S3 endpoint change.
 
 ### Health endpoints
 `/actuator/health/liveness` and `/actuator/health/readiness` are exposed.
 Readiness semantics (lag + freshness gating) are hardened in OCB-4-3; liveness
-deliberately never depends on broker state.
+deliberately never depends on broker state. In the decision-api role the lag indicator
+short-circuits UP (a stream backlog must not pull sync-API pods out of the Service).
 
-### Synchronous decision API (OCB-4-9)
-Clients that cannot wait for the async chain call the engine inline — same pipeline,
-same dedup gate, same audit chain (the decision still publishes to `fraud.decisions`
-and alerts, asynchronously; never in the response latency path):
+### Synchronous decision API
+
+Clients that cannot wait for the async chain call the engine inline (OCB-4-9) — same
+pipeline, same dedup gate, same audit chain (the decision still publishes to
+`fraud.decisions` and alerts, asynchronously; never in the response latency path):
 ```bash
 kubectl -n fraud port-forward svc/fraud-decision-api 18080:8080
 curl -s -XPOST localhost:18080/api/v1/decisions -H 'content-type: application/json' -d '{
@@ -167,6 +241,10 @@ curl -s -XPOST localhost:18080/api/v1/decisions -H 'content-type: application/js
   "occurredAt":"2026-12-25T00:00:00Z","cardToken":"tok"}'
 curl -s localhost:18080/api/v1/decisions/demo-1     # replay-window lookup
 ```
+Live cluster measurement: **BLOCK, score 90** (amount 60 + watchlist 90, both with
+evidence strings), rules 2 ms, e2e 4 ms; replay returns the identical `decisionId`
+with `X-Dedup-Replay: true`.
+
 | Response | Meaning |
 |---|---|
 | 200 | decision JSON; `X-Decision-Id`; duplicates inside the replay window return the **original** decision with `X-Dedup-Replay: true` |
@@ -203,7 +281,7 @@ fixes: key-affinity routing on `accountId` at the gateway, or a shared store
 Amounts are integer minor units everywhere; currency is ISO code; timestamps are UTC.
 No PAN or card data exists in this pipeline — `cardToken` only (PCI DSS).
 
-## Rule configuration (external, hot-reloadable)
+## Rule configuration
 
 Rules are a **declared DAG**, not code ([OCB-4-7](docs/tickets/OCB-4-7-rule-dag-external-config.md)):
 
@@ -219,8 +297,8 @@ nodes:
     type: watchlist
     score: 90
     pruneOnHit: true           # a hit prunes the dependent subtree (short-circuit)
-  - id: velocity               # example: runs after watchlist, in parallel with amount
-    type: velocity             # (node type lands with OCB-4-2)
+  - id: velocity               # example extension only — stateful node types are NOT
+    type: velocity             # implemented; the registry is the extension point
     dependsOn: [watchlist]
     shadow: true               # recorded in matchedRules, excluded from scoring
 ```
@@ -235,24 +313,28 @@ nodes:
 - Every decision records `ruleSetVersion`, per-hit evidence/shadow flags, and the
   `executed`/`pruned` node lists, so "which rules ran and why" stays auditable.
 
-## Assumptions & open questions
+## Assumptions and open questions
 
-1. **Sidecar, not inline**: detection is asynchronous and publishes decisions; it does not
-   block an authorization path. If inline decisions are required, the hook point is
-   `DecisionService.decide` behind a synchronous API — with a <100 ms latency budget and
-   a fail-open/fail-closed choice that must follow money direction (outbound =
-   conservative).
+1. **Sidecar by default, sync facade available**: the stream path is asynchronous and
+   publishes decisions without blocking an authorization path. Inline callers use the
+   [synchronous decision API](#synchronous-decision-api) (OCB-4-9); a production inline
+   rollout still needs the fail-open/fail-closed choice per money direction (outbound =
+   conservative) — deliberately left as a policy decision, not code.
 2. Volume, retention and alerting channel are unspecified; defaults suit a demo, not an
    SLO.
 3. No cloud budget: kind + LocalStack + Redpanda locally; manifests stay provider-neutral.
 
-## Current limitations (deliberate, tracked)
+## Current limitations
 
 Kubernetes manifests, lag-gated readiness, visible HPA, chaos evidence →
 [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md). SQS ingest adapter, S3 audit
 sink, CloudWatch Logs pipeline, cloud appendix →
 [OCB-4-4](docs/tickets/OCB-4-4-cloud-services-surface.md). Measured performance and
-metrics → [OCB-4-5](docs/tickets/OCB-4-5-measurement-and-delivery.md).
+metrics → [OCB-4-5](docs/tickets/OCB-4-5-measurement-and-delivery.md). Recovery after
+broker recreation (measured, SLO-guarded) →
+[OCB-4-8](docs/tickets/OCB-4-8-publish-stall-after-broker-recreation.md). Sync API and
+role split (incl. the per-pod dedup/replay limitation) →
+[OCB-4-9](docs/tickets/OCB-4-9-sync-decision-api.md).
 Stateful rule nodes (velocity, geo-velocity) are not implemented — the assignment
 requires amount + suspicious-account rules only; the OCB-4-7 node registry is the
 extension point when they are wanted.
