@@ -4,7 +4,7 @@ GEN_MAIN = com.acme.frauddetector.tools.datagen.DataGen
 VERIFY_MAIN = com.acme.frauddetector.tools.datagen.VerifyDecisions
 
 .PHONY: test run demo clean gen verify-data up down image deploy-kind install-keda \
-        chaos-restart chaos-node chaos-network probe-semantics
+        chaos-restart chaos-node chaos-network probe-semantics deploy-cloud verify-cloud
 
 ## Generate synthetic data, e.g. make gen ARGS="file --count 1000000 --out target/datagen --seed 42"
 ## (tooling is test-scoped: never packaged into the boot jar)
@@ -77,6 +77,18 @@ install-keda:
 chaos-restart:
 	bash tools/chaos/chaos-restart.sh
 
+## Cloud-services surface on in-cluster LocalStack: SQS ingest, S3 audit, CW Logs
+deploy-cloud:
+	bash deploy/kind/configure-mirrors.sh
+	bash deploy/kind/node-tuning.sh
+	kubectl apply -f k8s/80-localstack.yaml -f k8s/86-netpol-cloud.yaml
+	kubectl -n fraud rollout status deploy/localstack --timeout=600s
+	kubectl -n fraud rollout restart deploy/fraud-detector
+	kubectl -n fraud rollout status deploy/fraud-detector --timeout=240s
+
+verify-cloud:
+	bash tools/verify-cloud-surface.sh
+
 chaos-node:
 	bash tools/chaos/chaos-node.sh
 
@@ -85,3 +97,9 @@ chaos-network:
 
 probe-semantics:
 	bash tools/chaos/probe-semantics.sh
+
+## SQS ingest IT against compose LocalStack (skipped automatically without SQS_IT_ENDPOINT)
+it-sqs:
+	docker compose up -d localstack
+	SQS_IT_ENDPOINT=http://localhost:4566 $(MVN) -B verify -Dit.test=SqsIngestIT \
+	  -Dtest=ZZZnone -Dsurefire.failIfNoSpecifiedTests=false

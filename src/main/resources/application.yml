@@ -55,6 +55,31 @@ fraud:
       enabled: false
       count: 20
       seed: 42
+  ingest:
+    sqs:
+      enabled: ${SQS_INGEST_ENABLED:false}
+      queue-name: fraud-transactions
+      endpoint: ${AWS_ENDPOINT_URL:}
+      region: ${AWS_REGION:us-east-1}
+      access-key: ${AWS_ACCESS_KEY_ID:test}
+      secret-key: ${AWS_SECRET_ACCESS_KEY:test}
+  audit:
+    enabled: ${AUDIT_ENABLED:false}
+    interval-ms: ${AUDIT_INTERVAL_MS:300000}
+    bucket: fraud-audit
+    endpoint: ${AWS_ENDPOINT_URL:}
+    region: ${AWS_REGION:us-east-1}
+    access-key: ${AWS_ACCESS_KEY_ID:test}
+    secret-key: ${AWS_SECRET_ACCESS_KEY:test}
+  logging:
+    cloudwatch:
+      enabled: ${CW_LOGS_ENABLED:false}
+      flush-ms: 5000
+      endpoint: ${AWS_ENDPOINT_URL:}
+      region: ${AWS_REGION:us-east-1}
+      group: /fraud/detector
+      access-key: ${AWS_ACCESS_KEY_ID:test}
+      secret-key: ${AWS_SECRET_ACCESS_KEY:test}
 
 management:
   endpoints:

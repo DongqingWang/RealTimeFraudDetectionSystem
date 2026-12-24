@@ -1,0 +1,55 @@
+# Egress/ingress for the cloud-services surface. Union-safe with 55-netpol.yaml.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fraud-cloud-egress
+  namespace: fraud
+spec:
+  podSelector:
+    matchLabels: { app: fraud-detector }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app: localstack }
+      ports: [{ protocol: TCP, port: 4566 }]
+---
+# throwaway verification pods (tools/verify-cloud-surface.sh)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: awscheck-rules
+  namespace: fraud
+spec:
+  podSelector:
+    matchLabels: { app: awscheck }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app: localstack }
+      ports: [{ protocol: TCP, port: 4566 }]
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports: [{ protocol: UDP, port: 53 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: localstack-rules
+  namespace: fraud
+spec:
+  podSelector:
+    matchLabels: { app: localstack }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: fraud-detector }
+        - podSelector:
+            matchLabels: { app: awscheck }
+        # host-side verification via nodePort
+        - ipBlock: { cidr: 172.18.0.0/16 }
+      ports: [{ protocol: TCP, port: 4566 }]

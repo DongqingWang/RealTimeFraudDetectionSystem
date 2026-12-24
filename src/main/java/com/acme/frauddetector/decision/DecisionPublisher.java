@@ -32,7 +32,7 @@ public class DecisionPublisher {
         this.publishFailures = Counter.builder("fraud_decision_publish_failures_total")
                 .register(metrics);
         this.publishSlow = Counter.builder("fraud_publish_slow_total")
-                .description("publishes slower than 2s; bursts indicate a wedged producer (OCB-4-8)")
+                .description("publishes slower than 2s; bursts indicate a wedged producer")
                 .register(metrics);
     }
 

@@ -44,7 +44,7 @@ class RuleConfigReloadTest {
         FraudProperties props = new FraudProperties(
                 new Topics("t", "d", "a", 1, (short) 1),
                 new Rules("file:" + configPath, 30_000, 30_000, "classpath:watchlist-default.csv", 60_000, List.of()),
-                new Demo(new Source(false, 0, 100_000)));
+                new Demo(new Source(false, 0, 100_000)), new FraudProperties.Ingest(new FraudProperties.Ingest.Sqs(false, "fraud-transactions", "", "us-east-1", "test", "test")), new FraudProperties.Audit(false, 300000, "fraud-audit", "", "us-east-1", "test", "test"), new FraudProperties.Logging(new FraudProperties.Logging.Cloudwatch(false, 5000, "", "us-east-1", "/fraud/detector", "test", "test")));
         RuleConfigSource source = new RuleConfigSource(new DefaultResourceLoader(), props);
         return new RuleEngineProvider(source, new NodeTypes(new Watchlist(props)), null);
     }

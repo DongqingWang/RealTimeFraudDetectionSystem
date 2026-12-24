@@ -12,7 +12,7 @@ import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import com.acme.frauddetector.ingest.TransactionListener;
+import com.acme.frauddetector.ingest.TransactionProcessor;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 
@@ -33,7 +33,7 @@ public class ConsumerWatchdog {
 
     private final KafkaListenerEndpointRegistry registry;
     private final LagReadinessIndicator lagIndicator;
-    private final TransactionListener listener;
+    private final TransactionProcessor processor;
     private final ProducerFactory<String, String> producerFactory;
     private final Counter slowPublishes;
     private final Counter restarts;
@@ -44,13 +44,13 @@ public class ConsumerWatchdog {
 
     public ConsumerWatchdog(KafkaListenerEndpointRegistry registry,
                             LagReadinessIndicator lagIndicator,
-                            TransactionListener listener,
+                            TransactionProcessor processor,
                             ProducerFactory<String, String> producerFactory,
                             MeterRegistry metrics,
                             @Value("${fraud.health.watchdog-stall-ticks:2}") int stallTicks) {
         this.registry = registry;
         this.lagIndicator = lagIndicator;
-        this.listener = listener;
+        this.processor = processor;
         this.producerFactory = producerFactory;
         this.slowPublishes = Counter.builder("fraud_publish_slow_total")
                 .description("publishes slower than 2s; bursts indicate a wedged producer (OCB-4-8)")
@@ -62,7 +62,7 @@ public class ConsumerWatchdog {
     @Scheduled(fixedDelayString = "${fraud.health.watchdog-interval-ms:30000}")
     public void check() {
         long lag = lagIndicator.currentLag();
-        long processed = listener.processedTotal();
+        long processed = processor.processedTotal();
         double slowNow = slowPublishes.count();
         boolean slowBurst = (slowNow - lastSlow) >= SLOW_BURST_THRESHOLD;
         lastSlow = slowNow;

@@ -1,6 +1,31 @@
 # OCB-4-4 — Cloud-services surface on LocalStack: SQS ingest, S3 audit, CloudWatch Logs, cloud appendix
 
-**Status:** TODO · **Commit:** — · **Depends on:** OCB-4-3
+**Status:** DONE · **Commit:** see BOARD · **Depends on:** OCB-4-3
+
+## Measured results (2026-12-24)
+- `SqsIngestIT` 3/3 against compose LocalStack 4.5: SQS ingest decides all three
+  outcomes; same txnId on Kafka+SQS yields exactly one decision and one alert;
+  app logs reach CloudWatch Logs (probe line found via GetLogEvents).
+- In-cluster (`make deploy-cloud` + `make verify-cloud`) PASS: queue exists;
+  115 audit objects, every key single-version (write-once); CW group `/fraud/detector`
+  stream with 462 events.
+- LocalStack pinned 4.5 by digest: the then-latest community image (2026.12) exits 55
+  demanding an auth token; 4.5 is the newest verified token-free community release here.
+
+## Deviations recorded at implementation
+1. **Fluent Bit DaemonSet rejected.** Its cloudwatch_logs plugin needed endpoint without
+   scheme plus separate `port`, then `use_tls off` (not `tls off`), and still shipped
+   nothing in kind because `/var/log/containers` symlinks are sparse there and the
+   `/var/log/pods` layout differs; each fix cost a rebuild cycle with silent failure
+   modes. Replaced by an **in-app shipper** (logback appender → batched PutLogEvents,
+   `fraud_cw_logs_shipped_total` / `fraud_cw_ship_failures_total` / drop-oldest buffer),
+   which is testable in ITs and provider-swappable per the cloud appendix.
+2. **Testcontainers rejected for the SQS IT**: its helper images (ryuk, alpine) live on
+   docker.io, unreachable from the authoring network; the IT is endpoint-driven
+   (`SQS_IT_ENDPOINT`, `make it-sqs`) against compose LocalStack instead and
+   self-disables when the variable is absent.
+3. SQS poison handling: malformed SQS messages are logged and deleted (no DLQ wiring on
+   this transport by design; the Kafka path owns the DLQ story).
 
 ## Objective
 Close the assignment's literal cloud-service requirements without cloud spend, by

@@ -26,6 +26,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: fraud-detector-config
+            - configMapRef:
+                name: fraud-cloud-config
+                optional: true
+            - configMapRef:
+                name: fraud-cloud-config
+                optional: true
           env:
             - name: FRAUD_HEALTH_MAX-IDLE-SECONDS
               value: "20"

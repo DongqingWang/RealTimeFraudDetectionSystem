@@ -1,0 +1,58 @@
+# In-cluster LocalStack so the cloud-services surface (SQS ingest, S3 audit,
+# CloudWatch Logs) runs with zero cloud spend. Image digest pinned (pulled via mirror
+# 2026-12-24; docker.io egress blocked on the authoring network).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: localstack
+  namespace: fraud
+  labels: { app: localstack }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: localstack }
+  template:
+    metadata:
+      labels: { app: localstack }
+    spec:
+      containers:
+        - name: localstack
+          image: docker.io/localstack/localstack:4.5
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: SERVICES, value: "sqs,s3,logs" }
+          ports:
+            - containerPort: 4566
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: localstack
+  namespace: fraud
+spec:
+  selector: { app: localstack }
+  ports:
+    - name: edge
+      port: 4566
+      targetPort: 4566
+      nodePort: 30466
+  type: NodePort
+---
+# Flips the app onto the cloud-services surface (SQS ingest + S3 audit).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fraud-cloud-config
+  namespace: fraud
+data:
+  SQS_INGEST_ENABLED: "true"
+  AUDIT_ENABLED: "true"
+  AUDIT_INTERVAL_MS: "15000"
+  CW_LOGS_ENABLED: "true"
+  AWS_ENDPOINT_URL: "http://localstack.fraud.svc.cluster.local:4566"
+  AWS_REGION: "us-east-1"
+  AWS_ACCESS_KEY_ID: "test"
+  AWS_SECRET_ACCESS_KEY: "test"

@@ -108,9 +108,23 @@ consumption recovery takes ~2–4 minutes in this environment — an SLO/improve
 not a correctness defect (zero loss is proven once windows cover recovery).
 
 ### Local cloud-services surface: LocalStack (SQS ingest, S3 audit, CloudWatch Logs)
-Lands with [OCB-4-4](docs/tickets/OCB-4-4-cloud-services-surface.md); the same manifests
-then run against real AWS/GCP/Ali clouds with the one-line swaps documented in
-`docs/cloud-appendix.md` (untested, no budget).
+```bash
+make up             # host: Redpanda + LocalStack (digest-pinned images)
+make it-sqs         # SqsIngestIT: SQS ingest, dual-source dedup, CW log shipping
+make deploy-cloud   # kind: in-cluster LocalStack + cloud config (SQS ingest, S3 audit,
+                    # CW shipping on) + netpol for the cloud surface
+make verify-cloud   # asserts queue exists, audit objects write-once (1 version/key),
+                    # CW Logs group /fraud/detector has events
+```
+The SQS path runs behind the same `TransactionSource` interface as Kafka; dedup makes
+dual-source delivery of one txnId yield exactly one decision (asserted in `SqsIngestIT`,
+endpoint-driven via `SQS_IT_ENDPOINT`, self-disabling without it). Logs reach CloudWatch
+Logs through an in-app shipper (logback appender → batched PutLogEvents); a Fluent Bit
+DaemonSet was tried first and rejected — plugin endpoint/use_tls quirks plus kind's
+sparse `/var/log/containers` symlinks made it untestable here (findings in OCB-4-4).
+Real-cloud deltas (EKS/GKE/ACK: IRSA/Workload Identity/RRSA, MSK/PubSub/Ali MS, S3/GCS/OSS,
+CloudWatch/Stackdriver/SLS) are reviewed but **UNTESTED — no cloud budget**, documented in
+[docs/cloud-appendix.md](docs/cloud-appendix.md).
 The manifests are cloud-agnostic: on a real cluster only the bootstrap-server ConfigMap
 and the S3 endpoint change. There is no cloud budget for this assignment, so AWS/GCP/Ali
 deployment is intentionally not exercised; nothing in the manifests assumes a provider.

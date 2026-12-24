@@ -43,6 +43,8 @@ producer (payment rail / demo source)
 | `SyntheticSource` | demo/verification traffic, gated by property | disabled by default |
 | `AlertNotifier` (OCB-4-2) | publish REVIEW/BLOCK to `fraud.alerts` + `fraud_alerts_total` | the "notify/handle" handoff; APPROVE never alerts |
 | `TransactionSource` (OCB-4-4) | ingest abstraction: `KafkaTransactionSource` (primary), `SqsTransactionSource` (LocalStack demo/compliance surface) | dedup makes dual-source safe |
+| `CloudWatchLogShipper` (OCB-4-4) | logback appender → batched PutLogEvents to CW Logs (LocalStack locally) | ship failures counted, never raised into the log path |
+| `DecisionAuditSnapshotJob` (OCB-4-4) | drains decisions into write-once S3 snapshots (versioned bucket) | immutable audit trail |
 
 ## 3. Message semantics (current)
 
@@ -88,10 +90,10 @@ is in git (no secrets exist yet; OCB-4-3 introduces Secret handling).
 | Rule change safety | restart only | hot reload + shadow mode | **current (OCB-4-7)**: revision-polled reload, atomic swap, shadow nodes; stateful nodes in OCB-4-2 |
 | Availability | single process | K8s, PDB, cross-zone spread, KEDA on lag | **current (OCB-4-3)**: kind 4-node zone-labeled, PDB minAvailable 1, topologySpread, KEDA ScaledObject (lag+cpu) or baseline CPU HPA |
 | Readiness semantics | context-up | lag + LastContact gated | **current (OCB-4-3)**: `fraudLagReadiness` in the readiness group (group STABLE + members, lag ≤ budget, poll freshness); liveness stays broker-free |
-| Audit durability | topic only | S3 (LocalStack) immutable snapshots | OCB-4-4 |
+| Audit durability | topic only | S3 (LocalStack) immutable snapshots | **current (OCB-4-4)** |
 | Alerting / handling handoff | log line only | `fraud.alerts` topic + counter | **current (OCB-4-2)** |
-| Cloud-native logging pipeline | stdout only | Fluent Bit → CloudWatch Logs (LocalStack), provider-swappable | OCB-4-4 |
-| Managed-queue ingest (SQS) | absent | `SqsTransactionSource` on LocalStack | OCB-4-4 |
+| Cloud-native logging pipeline | stdout only | CW Logs shipping in-app (logback appender → PutLogEvents), provider-swappable | **current (OCB-4-4)** |
+| Managed-queue ingest (SQS) | absent | `SqsTransactionSource` on LocalStack | **current (OCB-4-4)** |
 | Failure evidence | none | chaos scripts with loss/dup/recovery assertions | **current (OCB-4-3)**: probe-semantics + chaos-restart/node/network, all ending in BitSet manifest verification |
 | Performance evidence | none | measured load test with stated environment | OCB-4-4 |
 

@@ -28,3 +28,18 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+
+  # Cloud-services surface (SQS ingest, S3 audit, CloudWatch Logs) with zero cloud
+  # spend. Digest pinned 2026-12-24 via mirror (docker.io blocked on this network).
+  localstack:
+    image: ${LOCALSTACK_IMAGE:-docker.1ms.run/localstack/localstack@sha256:9d4253786e0effe974d77fe3c390358391a56090a4fff83b4600d8a64404d95d}
+    container_name: fd-localstack
+    environment:
+      - SERVICES=sqs,s3,logs
+    ports:
+      - "4566:4566"
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import socket;socket.create_connection(('localhost',4566),2)\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
