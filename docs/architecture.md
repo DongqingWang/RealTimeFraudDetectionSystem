@@ -3,7 +3,7 @@
 Living document. Updated at every commit; the "as of" marker below must always point at the
 latest commit that changed the system.
 
-**As of commit:** `ab5d738` (OCB-4-7)
+**As of commit:** `2eb472d` (OCB-4-2)
 
 ## 1. System context
 
@@ -44,16 +44,19 @@ producer (payment rail / demo source)
 
 ## 3. Message semantics (current)
 
-- Delivery: **at-least-once** (manual ack after processing). Effectively-once decisions require
-  the txnId dedup of OCB-4-2.
+- Delivery: **at-least-once** (manual ack after processing) + txnId dedup gate ahead of
+  evaluation/publishing/alerting ⇒ effectively-once decisions (OCB-4-2).
 - Ordering: per-account (partition key = accountId). No cross-account ordering guarantee, none needed.
-- Failures: malformed record is logged and committed (head-of-line protection); bounded retry +
-  DLQ in OCB-4-2.
-- Time: processing-time only. Event-time watermark + late corrections in OCB-4-2.
+- Failures: bounded retry (2×500 ms) then DLQ `fraud.transactions.dlq` with original
+  topic/partition/offset + exception headers; poison never stalls a partition (OCB-4-2).
+- Time: event-time watermark = max(occurredAt) − 30 s lateness; late records never move
+  the watermark backwards and never mutate earlier decisions — they are decided as
+  additive corrections (`correction=true`, `correctionOf=<prior decisionId of the same
+  account>`) (OCB-4-2).
 - Alerting: REVIEW/BLOCK decisions are additionally published to `fraud.alerts` and
-  counted in `fraud_alerts_total` (OCB-4-2); this is the case-intake handoff that
-  satisfies "detect **and handle**".
-- Latency: decisions carry `e2eLatencyMs` (record timestamp → decidedAt) from OCB-4-2;
+  counted in `fraud_alerts_total`; this is the case-intake handoff that satisfies
+  "detect **and handle**" (OCB-4-2).
+- Latency: decisions carry `e2eLatencyMs` (record timestamp → decidedAt, OCB-4-2);
   it is the headline metric in OCB-4-5 load reports.
 
 ## 4. Decision model
@@ -77,14 +80,14 @@ is in git (no secrets exist yet; OCB-4-3 introduces Secret handling).
 
 | Attribute | Now (`ee4f0bb`) | Target | Ticket |
 |---|---|---|---|
-| Correctness under duplicates | not protected | dedup on txnId | OCB-4-2 |
-| Poison-message isolation | log+commit | retry → DLQ | OCB-4-2 |
-| Late/out-of-order events | ignored | watermark + corrections | OCB-4-2 |
+| Correctness under duplicates | not protected | dedup on txnId | **current (OCB-4-2)** |
+| Poison-message isolation | log+commit | retry → DLQ | **current (OCB-4-2)** |
+| Late/out-of-order events | ignored | watermark + corrections | **current (OCB-4-2)** |
 | Rule change safety | restart only | hot reload + shadow mode | **current (OCB-4-7)**: revision-polled reload, atomic swap, shadow nodes; stateful nodes in OCB-4-2 |
 | Availability | single process | K8s, PDB, cross-AZ, KEDA on lag | OCB-4-3 |
 | Readiness semantics | context-up | lag + LastContact gated | OCB-4-3 |
 | Audit durability | topic only | S3 (LocalStack) immutable snapshots | OCB-4-4 |
-| Alerting / handling handoff | log line only | `fraud.alerts` topic + counter | OCB-4-2 |
+| Alerting / handling handoff | log line only | `fraud.alerts` topic + counter | **current (OCB-4-2)** |
 | Cloud-native logging pipeline | stdout only | Fluent Bit → CloudWatch Logs (LocalStack), provider-swappable | OCB-4-4 |
 | Managed-queue ingest (SQS) | absent | `SqsTransactionSource` on LocalStack | OCB-4-4 |
 | Failure evidence | none | chaos scripts with loss/dup/recovery assertions | OCB-4-3 |

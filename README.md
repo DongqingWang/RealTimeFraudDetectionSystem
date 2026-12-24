@@ -33,7 +33,7 @@ What each layer proves:
 |---|---|---|
 | Rule logic & boundaries | `mvn test` | threshold is strictly-greater; score bands map to outcomes; watchlist evidence carries list version |
 | End-to-end pipeline | `mvn verify` | 4 transactions (normal / over-threshold / watchlisted / boundary) each receive **exactly one** decision with the expected outcome, through a real Kafka broker |
-| Message semantics (dup/DLQ/late/shadow), alerting, logging contract | `mvn verify` | lands with [OCB-4-2](docs/tickets/OCB-4-2-message-semantics.md) |
+| Message semantics (dup/DLQ/late/shadow), alerting, logging contract | `mvn verify` | proven by `MessageSemanticsIT`, `ShadowModeIT`, `DecisionLoggingIT` |
 | Failure injection (pod/broker/node) | `make chaos-*` | lands with [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md): zero loss, zero duplicate decisions, recovery time |
 | Performance (end-to-end latency headline) | `make load` | lands with [OCB-4-5](docs/tickets/OCB-4-5-measurement-and-delivery.md); measured numbers only |
 
@@ -160,10 +160,11 @@ nodes:
 
 ## Current limitations (deliberate, tracked)
 
-Dedup, retry/DLQ, event-time corrections, watchlist hot-reload, alerting and the
-logging contract → [OCB-4-2](docs/tickets/OCB-4-2-message-semantics.md).
 Kubernetes manifests, lag-gated readiness, visible HPA, chaos evidence →
 [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md). SQS ingest adapter, S3 audit
 sink, CloudWatch Logs pipeline, cloud appendix →
 [OCB-4-4](docs/tickets/OCB-4-4-cloud-services-surface.md). Measured performance and
 metrics → [OCB-4-5](docs/tickets/OCB-4-5-measurement-and-delivery.md).
+Stateful rule nodes (velocity, geo-velocity) are not implemented — the assignment
+requires amount + suspicious-account rules only; the OCB-4-7 node registry is the
+extension point when they are wanted.
