@@ -50,11 +50,6 @@ fraud:
     watchlist-accounts:
       - acct-watch-1
       - acct-watch-2
-  demo:
-    source:
-      enabled: false
-      count: 20
-      seed: 42
   ingest:
     sqs:
       enabled: ${SQS_INGEST_ENABLED:false}

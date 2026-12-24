@@ -9,8 +9,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.DefaultResourceLoader;
 
 import com.acme.frauddetector.config.FraudProperties;
-import com.acme.frauddetector.config.FraudProperties.Demo;
-import com.acme.frauddetector.config.FraudProperties.Demo.Source;
 import com.acme.frauddetector.config.FraudProperties.Rules;
 import com.acme.frauddetector.config.FraudProperties.Topics;
 
@@ -22,8 +20,7 @@ class WatchlistReloadTest {
         FraudProperties props = new FraudProperties(
                 new Topics("t", "d", "a", 1, (short) 1),
                 new Rules("classpath:rules-default.yaml", 30_000, 30_000,
-                        "file:" + watchlistPath, 60_000, List.of()),
-                new Demo(new Source(false, 0, 42)), new FraudProperties.Ingest(new FraudProperties.Ingest.Sqs(false, "fraud-transactions", "", "us-east-1", "test", "test")), new FraudProperties.Audit(false, 300000, "fraud-audit", "", "us-east-1", "test", "test"), new FraudProperties.Logging(new FraudProperties.Logging.Cloudwatch(false, 5000, "", "us-east-1", "/fraud/detector", "test", "test")));
+                        "file:" + watchlistPath, 60_000, List.of()), new FraudProperties.Ingest(new FraudProperties.Ingest.Sqs(false, "fraud-transactions", "", "us-east-1", "test", "test")), new FraudProperties.Audit(false, 300000, "fraud-audit", "", "us-east-1", "test", "test"), new FraudProperties.Logging(new FraudProperties.Logging.Cloudwatch(false, 5000, "", "us-east-1", "/fraud/detector", "test", "test")));
         return new WatchlistLoader(new DefaultResourceLoader(), props, watchlist);
     }
 
@@ -34,8 +31,7 @@ class WatchlistReloadTest {
         Watchlist watchlist = new Watchlist(new FraudProperties(
                 new Topics("t", "d", "a", 1, (short) 1),
                 new Rules("classpath:rules-default.yaml", 30_000, 30_000,
-                        "classpath:watchlist-default.csv", 60_000, List.of("acct-seed")),
-                new Demo(new Source(false, 0, 42)), new FraudProperties.Ingest(new FraudProperties.Ingest.Sqs(false, "fraud-transactions", "", "us-east-1", "test", "test")), new FraudProperties.Audit(false, 300000, "fraud-audit", "", "us-east-1", "test", "test"), new FraudProperties.Logging(new FraudProperties.Logging.Cloudwatch(false, 5000, "", "us-east-1", "/fraud/detector", "test", "test"))));
+                        "classpath:watchlist-default.csv", 60_000, List.of("acct-seed")), new FraudProperties.Ingest(new FraudProperties.Ingest.Sqs(false, "fraud-transactions", "", "us-east-1", "test", "test")), new FraudProperties.Audit(false, 300000, "fraud-audit", "", "us-east-1", "test", "test"), new FraudProperties.Logging(new FraudProperties.Logging.Cloudwatch(false, 5000, "", "us-east-1", "/fraud/detector", "test", "test"))));
         assertThat(watchlist.version()).isEqualTo("wl-1");
 
         WatchlistLoader loader = loader(file, watchlist);

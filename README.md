@@ -41,7 +41,7 @@ Manual smoke test of the decision path:
 
 ```bash
 make up     # starts Redpanda (lands with OCB-4-3; until then any local Kafka on :9092)
-make demo   # runs the service (test classpath on purpose) and pushes 20 seeded txns
+make demo   # packages the jar, runs it, pushes 20 seeded txns, prints decisions
 # watch logs for "decision txnId=… outcome=…"; the seeded mix (seed 42) contains
 # over-threshold (REVIEW) and watchlisted (BLOCK) transactions
 ```
@@ -98,12 +98,18 @@ make run    # needs a broker at KAFKA_BOOTSTRAP_SERVERS (default localhost:19092
 make up            # optional: Redpanda on the host via docker compose (digest-pinned)
 make deploy-kind   # 4-node kind cluster (zone-labeled), StatefulSet Redpanda with PVC,
                    # app manifests: Deployment/Service/PDB/netpol + scaling (below)
-make install-keda && kubectl apply -f k8s/70-scaledobject.yaml   # lag-based autoscaling
+make install-keda   # drops the baseline CPU HPA first (KEDA webhook forbids two
+                    # scalers on one workload), then installs the operator
+kubectl apply -f k8s/70-scaledobject.yaml   # lag-based autoscaling (KEDA materializes an HPA)
 kubectl -n fraud get pods,pdb,hpa,scaledobject
 ```
 Scaling ownership is exclusive by design: KEDA's webhook rejects a second scaler on the
 same workload, so `deploy-kind` applies the ScaledObject (kafka-lag + cpu triggers; KEDA
 materializes the HPA object) when KEDA is present, and the baseline CPU HPA otherwise.
+`deploy-kind` also installs metrics-server (`k8s/65-metrics-server.yaml`, vendored from
+the upstream v0.7.2 release, image mirror-pinned): kind does not ship it, and without it
+the HPA CPU target reads `<unknown>` forever. Expect targets ~30s after rollout:
+`kubectl -n fraud get hpa`.
 
 ### Failure injection (resilience evidence)
 ```bash
@@ -153,13 +159,12 @@ deliberately never depends on broker state.
 
 | Property / env | Default | Meaning |
 |---|---|---|
-| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | broker address |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:19092` | broker address (compose external listener) |
 | `fraud.topics.transactions` / `.decisions` | `fraud.transactions` / `fraud.decisions` | topic names |
 | `fraud.topics.partitions` / `.replication` | `3` / `1` | topic topology (partitions ≥ max replicas) |
 | `fraud.rules.config-path` | `classpath:rules-default.yaml` (env `RULES_CONFIG_PATH`) | external rule graph; `file:` or a ConfigMap mount enables hot reload |
 | `fraud.rules.reload-ms` | `30000` | config revision poll interval |
 | `fraud.rules.watchlist-accounts` | `acct-watch-1, acct-watch-2` | list backing the `watchlist` node type |
-| `fraud.demo.source.enabled` / `.count` / `.seed` | `false` / `20` / `42` | demo traffic; the runner lives in **test scope**, so `make demo` runs with the test classpath and the jar stays clean |
 
 Amounts are integer minor units everywhere; currency is ISO code; timestamps are UTC.
 No PAN or card data exists in this pipeline — `cardToken` only (PCI DSS).

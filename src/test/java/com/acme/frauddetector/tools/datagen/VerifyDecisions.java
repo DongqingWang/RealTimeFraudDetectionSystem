@@ -9,7 +9,7 @@ public final class VerifyDecisions {
     }
 
     public static void main(String[] args) throws Exception {
-        String brokers = arg(args, "--brokers", "localhost:9092");
+        String brokers = arg(args, "--brokers", "localhost:19092");
         String topic = arg(args, "--topic", "fraud.decisions");
         Path manifestDir = Path.of(arg(args, "--manifest", "target/datagen"));
         boolean expectDedup = Boolean.parseBoolean(arg(args, "--expect-dedup", "false"));

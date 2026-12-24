@@ -7,8 +7,6 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import com.acme.frauddetector.config.FraudProperties;
-import com.acme.frauddetector.config.FraudProperties.Demo;
-import com.acme.frauddetector.config.FraudProperties.Demo.Source;
 import com.acme.frauddetector.config.FraudProperties.Rules;
 import com.acme.frauddetector.config.FraudProperties.Topics;
 import com.acme.frauddetector.domain.Transaction;
@@ -21,8 +19,7 @@ class NodeTypesTest {
 
     private static final FraudProperties PROPS = new FraudProperties(
             new Topics("t", "d", "a", 1, (short) 1),
-            new Rules("classpath:rules-default.yaml", 30_000, 30_000, "classpath:watchlist-default.csv", 60_000, List.of("acct-watch-1")),
-            new Demo(new Source(false, 0, 100_000)), new FraudProperties.Ingest(new FraudProperties.Ingest.Sqs(false, "fraud-transactions", "", "us-east-1", "test", "test")), new FraudProperties.Audit(false, 300000, "fraud-audit", "", "us-east-1", "test", "test"), new FraudProperties.Logging(new FraudProperties.Logging.Cloudwatch(false, 5000, "", "us-east-1", "/fraud/detector", "test", "test")));
+            new Rules("classpath:rules-default.yaml", 30_000, 30_000, "classpath:watchlist-default.csv", 60_000, List.of("acct-watch-1")), new FraudProperties.Ingest(new FraudProperties.Ingest.Sqs(false, "fraud-transactions", "", "us-east-1", "test", "test")), new FraudProperties.Audit(false, 300000, "fraud-audit", "", "us-east-1", "test", "test"), new FraudProperties.Logging(new FraudProperties.Logging.Cloudwatch(false, 5000, "", "us-east-1", "/fraud/detector", "test", "test")));
 
     private static Transaction txn(long amount, String account) {
         return new Transaction("t-1", account, amount, "USD", "m", "US", "card", Instant.now(), "tok");

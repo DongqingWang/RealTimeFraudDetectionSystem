@@ -5,7 +5,7 @@ import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "fraud")
-public record FraudProperties(Topics topics, Rules rules, Demo demo, Ingest ingest, Audit audit,
+public record FraudProperties(Topics topics, Rules rules, Ingest ingest, Audit audit,
                               Logging logging) {
 
     public String dlqTopic() {
@@ -22,11 +22,6 @@ public record FraudProperties(Topics topics, Rules rules, Demo demo, Ingest inge
                         String watchlistPath,
                         long watchlistReloadMs,
                         List<String> watchlistAccounts) {
-    }
-
-    public record Demo(Source source) {
-        public record Source(boolean enabled, int count, long seed) {
-        }
     }
 
     public record Ingest(Sqs sqs) {

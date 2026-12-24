@@ -98,7 +98,7 @@ public final class StreamPublisher implements AutoCloseable {
                 sentSeqs.set((int) effectiveSeq);
             }
         }
-        if (seq % 500_000 == 0) {
+        if (options.count() >= 500_000 && seq % 500_000 == 0) {
             System.out.printf("[datagen] published %d/%d%n", seq, options.count());
         }
     }

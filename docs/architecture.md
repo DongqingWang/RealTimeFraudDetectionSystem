@@ -32,15 +32,16 @@ producer (payment rail / demo source)
 
 | Component | Responsibility | Notes |
 |---|---|---|
-| `TransactionListener` | consume, deserialize, drive decision, commit offset | at-least-once; dedup lands in OCB-4-2 |
+| `TransactionListener` | consume, deserialize, drive decision, commit offset | at-least-once; txnId dedup gate (OCB-4-2) |
 | `CompiledRuleSet` (OCB-4-7) | compiled rule DAG: parallel waves, serial deps, prune-on-hit | immutable per config version |
 | `RuleEngineProvider` (OCB-4-7) | hot-reload holder: parse→compile→atomic swap; bad config keeps previous | `fraud_rules_reload_total` |
 | `RuleConfigSource` (OCB-4-7) | rules YAML from classpath/file/ConfigMap mount (`RULES_CONFIG_PATH`) | revision-polled |
 | `LagReadinessIndicator` (OCB-4-3) | readiness = group STABLE + lag ≤ budget + poll freshness | liveness stays broker-free |
-| `ConsumerWatchdog` (OCB-4-3) | lag>0 + two ticks of zero progress ⇒ restart listener containers | `fraud_consumer_watchdog_restarts_total` || `Watchlist` | immutable snapshot behind `AtomicReference` | hot path never blocks; reload in OCB-4-2 |
+| `ConsumerWatchdog` (OCB-4-3) | lag>0 + two ticks of zero progress ⇒ restart listener containers | `fraud_consumer_watchdog_restarts_total` |
+| `Watchlist` | immutable snapshot behind `AtomicReference` | hot path never blocks; hot-reloaded (OCB-4-2) |
 | `DecisionService` | score → `Decision`, measure latency, publish | single serialization point for the decision |
 | `DecisionPublisher` | write decision record, keyed by accountId | per-account ordering for downstream |
-| `SyntheticSource` | demo/verification traffic, gated by property | disabled by default |
+| `datagen` / `loadtest` (test scope) | seeded traffic generator + verifier + load harness; `make demo`/`make gen`/`make load` | never packaged into the product jar |
 | `AlertNotifier` (OCB-4-2) | publish REVIEW/BLOCK to `fraud.alerts` + `fraud_alerts_total` | the "notify/handle" handoff; APPROVE never alerts |
 | `TransactionSource` (OCB-4-4) | ingest abstraction: `KafkaTransactionSource` (primary), `SqsTransactionSource` (LocalStack demo/compliance surface) | dedup makes dual-source safe |
 | `CloudWatchLogShipper` (OCB-4-4) | logback appender → batched PutLogEvents to CW Logs (LocalStack locally) | ship failures counted, never raised into the log path |
