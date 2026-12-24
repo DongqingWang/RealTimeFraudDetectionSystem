@@ -22,10 +22,12 @@ changing rules) **and** close the assignment's "notify (log, alert)" and
 4. **Watchlist reload**: scheduled loader (URI or file, default `classpath:watchlist.csv`),
    version = content-hash prefix. Reload failure keeps the previous snapshot at WARN —
    **never an empty list** (failing open to "nobody is watchlisted" is forbidden).
-5. **Shadow mode**: `fraud.rules.shadow-rule-ids`; shadow hits publish with
-   `shadow = true` and never influence `outcome`.
-6. `Rule.evaluate` gains a state parameter (`RuleState`: dedup view + watermark);
-   rules stay pure functions of `(txn, state)`.
+5. **Shadow mode**: already implemented per-node in OCB-4-7 (`shadow: true` in the rule
+   YAML ⇒ hit recorded, not scored). This ticket only uses it for the new stateful
+   nodes during their rollout; no property-based shadow list is needed.
+6. Stateful rules (velocity) **register into the OCB-4-7 `NodeTypes` registry** and
+   receive their state through the node compile/evaluate step (`RuleState`: dedup view
+   + watermark). Do not reintroduce a parallel RuleSet abstraction.
 7. **Alerting (requirement 1c)**: new `AlertNotifier` interface whose default
    implementation (a) publishes REVIEW/BLOCK decisions to topic `fraud.alerts`
    (key = accountId — this is the case-intake / "handling" handoff) and (b) increments

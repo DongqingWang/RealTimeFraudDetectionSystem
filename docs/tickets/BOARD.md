@@ -11,9 +11,11 @@ coding agent: objective, binding design decisions, acceptance criteria, verifica
 | [OCB-4-4](OCB-4-4-cloud-services-surface.md) | LocalStack surface: **SQS ingest adapter**, S3 audit sink, CloudWatch Logs pipeline, cloud appendix | TODO | — | — |
 | [OCB-4-5](OCB-4-5-measurement-and-delivery.md) | Load test (e2e latency headline), metrics, docs polish, demo | TODO | — | — |
 | [OCB-4-6](OCB-4-6-data-factory.md) | Synthetic data factory & load/chaos harness (bitset manifests, Zipfian hot accounts, class mixes) | **DONE** | `da27eef` | `mvn verify` (14 unit + 2 IT incl. DataGenStreamIT) + 1M-record measurement |
+| [OCB-4-7](OCB-4-7-rule-dag-external-config.md) | Declarative rule DAG + external hot-reloadable config (parallel waves, prune, shadow) | **DONE** | `ab5d738` | `mvn clean verify` (17 unit + 2 IT) |
 
-Planned sequence: 4-2 → 4-6 → 4-3 → 4-4 → 4-5 (4-3 chaos assertions and 4-5 load
-reports both consume the 4-6 harness).
+Planned sequence: 4-7 (done) → **4-2 next** → 4-3 → 4-4 → 4-5 (4-3 chaos assertions and
+4-5 load reports both consume the 4-6 harness; 4-2 registers stateful node types into
+the 4-7 engine registry).
 
 ## Rules of the board
 
