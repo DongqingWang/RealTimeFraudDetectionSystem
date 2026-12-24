@@ -44,6 +44,7 @@ orders live in [docs/tickets/BOARD.md](docs/tickets/BOARD.md).
   - [Local kind cluster](#local-kind-cluster)
   - [Failure injection](#failure-injection)
   - [LocalStack cloud surface](#localstack-cloud-surface)
+  - [Real cloud runbook](#real-cloud-runbook)
   - [Health endpoints](#health-endpoints)
   - [Synchronous decision API](#synchronous-decision-api)
 - [Configuration](#configuration)
@@ -217,11 +218,28 @@ DaemonSet was tried first and rejected — plugin endpoint/use_tls quirks plus k
 sparse `/var/log/containers` symlinks made it untestable here (findings in OCB-4-4).
 Measured on a fresh audit cluster: queue OK / 16 write-once audit objects / 184 CW
 events (`make verify-cloud`).
-Real-cloud deltas (EKS/GKE/ACK: IRSA/Workload Identity/RRSA, MSK/PubSub/Ali MS, S3/GCS/OSS,
-CloudWatch/Stackdriver/SLS) are reviewed but **UNTESTED — no cloud budget**, documented in
-[docs/cloud-appendix.md](docs/cloud-appendix.md).
-The manifests are cloud-agnostic: on a real cluster only the bootstrap-server ConfigMap
-and the S3 endpoint change.
+
+### Real cloud runbook
+
+EKS/GKE/ACK guidance lives in [docs/cloud-appendix.md](docs/cloud-appendix.md): a
+10-step **EKS runbook** — IRSA least-privilege, MSK topics/topology, the single
+`AWS_ENDPOINT_URL` local/real switch, the VPC-CNI NetworkPolicy enforcement caveat,
+KEDA-vs-per-role-HPA ownership, ECR image swap, ALB + WAF ahead of the sync API's
+in-app admission, an evidence pass mirroring the local chaos chain, and same-day
+teardown — plus GKE (Workload Identity, Pub/Sub behind `TransactionSource`) and ACK
+(RRSA, MNS/Kafka, SLS) delta notes.
+**UNTESTED — no cloud budget**: a written runbook, not an executed record; executed
+evidence (kind + LocalStack) and written-only guidance (real clouds) are kept apart on
+purpose. The manifests are provider-neutral — only the integration points change:
+
+| Point | Local (executed) | Real cloud (runbook) |
+|---|---|---|
+| Broker | in-cluster Redpanda StatefulSet | MSK / managed Kafka |
+| Credentials | static `test` keys + `AWS_ENDPOINT_URL` | IRSA / Workload Identity / RRSA — no static keys |
+| Audit store | LocalStack S3 | real versioned bucket, same write-once key scheme |
+| Logging | `CloudWatchLogShipper` → LocalStack CW | same shipper → real CW (or provider-native collector) |
+| Sync API ingress | `port-forward svc/fraud-decision-api` | ALB/Ingress + TLS + WAF rate limiting |
+| Image | `fraud-detector:local`, `imagePullPolicy: Never` | ECR/GAR/ACR, git-sha tag, `IfNotPresent` |
 
 ### Health endpoints
 `/actuator/health/liveness` and `/actuator/health/readiness` are exposed.
