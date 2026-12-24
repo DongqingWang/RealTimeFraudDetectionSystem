@@ -21,9 +21,12 @@ test:
 run:
 	$(MVN) -q spring-boot:run
 
-## Run the detector and publish synthetic transactions through it
+## Run the detector and publish synthetic transactions through it.
+## The demo source lives in test scope, so the run intentionally uses the test classpath;
+## the packaged jar never contains demo or load tooling.
 demo:
-	$(MVN) -q spring-boot:run -Dspring-boot.run.arguments=--fraud.demo.source.enabled=true
+	$(MVN) -q spring-boot:run -Dspring-boot.run.useTestClasspath=true \
+	  -Dspring-boot.run.arguments=--fraud.demo.source.enabled=true
 
 clean:
 	$(MVN) -q clean

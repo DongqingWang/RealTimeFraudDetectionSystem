@@ -41,9 +41,9 @@ Manual smoke test of the decision path:
 
 ```bash
 make up     # starts Redpanda (lands with OCB-4-3; until then any local Kafka on :9092)
-make demo   # runs the service and publishes 20 synthetic transactions through it
-# watch logs for "decision txnId=… outcome=…"; every 5th txn is over threshold (REVIEW),
-# every 7th uses a watchlisted account (BLOCK)
+make demo   # runs the service (test classpath on purpose) and pushes 20 seeded txns
+# watch logs for "decision txnId=… outcome=…"; the seeded mix (seed 42) contains
+# over-threshold (REVIEW) and watchlisted (BLOCK) transactions
 ```
 
 ## Test data (load & chaos)
@@ -110,7 +110,7 @@ deliberately never depends on broker state.
 | `fraud.rules.config-path` | `classpath:rules-default.yaml` (env `RULES_CONFIG_PATH`) | external rule graph; `file:` or a ConfigMap mount enables hot reload |
 | `fraud.rules.reload-ms` | `30000` | config revision poll interval |
 | `fraud.rules.watchlist-accounts` | `acct-watch-1, acct-watch-2` | list backing the `watchlist` node type |
-| `fraud.demo.source.enabled` / `.count` | `false` / `20` | synthetic traffic for demos |
+| `fraud.demo.source.enabled` / `.count` / `.seed` | `false` / `20` / `42` | demo traffic; the runner lives in **test scope**, so `make demo` runs with the test classpath and the jar stays clean |
 
 Amounts are integer minor units everywhere; currency is ISO code; timestamps are UTC.
 No PAN or card data exists in this pipeline — `cardToken` only (PCI DSS).

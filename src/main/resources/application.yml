@@ -35,7 +35,7 @@ fraud:
     source:
       enabled: false
       count: 20
-      over-threshold-minor: 100000
+      seed: 42
 
 management:
   endpoints:

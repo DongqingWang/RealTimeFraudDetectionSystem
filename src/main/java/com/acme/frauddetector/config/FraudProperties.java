@@ -14,7 +14,7 @@ public record FraudProperties(Topics topics, Rules rules, Demo demo) {
     }
 
     public record Demo(Source source) {
-        public record Source(boolean enabled, int count, long overThresholdMinor) {
+        public record Source(boolean enabled, int count, long seed) {
         }
     }
 }
