@@ -1,0 +1,30 @@
+# Local broker for development, demos and chaos runs.
+# Image is pinned by digest (pulled & verified 2026-12-24 via the daocloud mirror because
+# docker.io egress is blocked on the authoring machine). Reviewers with docker.io access
+# can override: REDPANDA_IMAGE=docker.io/redpandadata/redpanda@<same-digest> docker compose up
+services:
+  redpanda:
+    image: ${REDPANDA_IMAGE:-docker.m.daocloud.io/redpandadata/redpanda@sha256:ba4172f2ca0b196344b96a41e0ce557ddd3fab46523b0724df313ab87886ecdd}
+    container_name: fd-redpanda
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --memory
+      - 1G
+      - --overprovisioned
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://localhost:19092
+    ports:
+      - "9092:9092"
+      - "19092:19092"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy'"]
+      interval: 5s
+      timeout: 5s
+      retries: 12

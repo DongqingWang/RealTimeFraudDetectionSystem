@@ -2,7 +2,7 @@ spring:
   application:
     name: fraud-detector
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
     consumer:
       group-id: fraud-detector
       auto-offset-reset: earliest
@@ -15,9 +15,17 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        # after a broker pod is recreated, stale node metadata made every first send
+        # wait out a 5s timeout; refresh fast so recovery drain stays at line rate
+        metadata.max.age.ms: 5000
+        request.timeout.ms: 5000
+        retry.backoff.ms: 100
+        delivery.timeout.ms: 30000
     listener:
       ack-mode: manual_immediate
-      concurrency: 1
+      # one consumer thread per partition; dedup/watermark/index are thread-safe and
+      # the watermark advance (max) is commutative, so parallel drain is safe
+      concurrency: 3
 
 fraud:
   topics:
@@ -45,11 +53,18 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,threaddump
   endpoint:
     health:
       probes:
         enabled: true
+      group:
+        readiness:
+          # custom lag/freshness indicator must be part of the readiness group,
+          # otherwise the probe only sees the availability state
+          include: readinessState,fraudLagReadiness
+        liveness:
+          include: livenessState
   health:
     livenessstate:
       enabled: true

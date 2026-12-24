@@ -76,16 +76,31 @@ possible during chaos runs. Duplicate-decision assertions are meaningful once OC
 ### Local, single process (development & CI)
 ```bash
 make test   # no broker needed: EmbeddedKafka
-make run    # needs a broker at KAFKA_BOOTSTRAP_SERVERS (default localhost:9092)
+make run    # needs a broker at KAFKA_BOOTSTRAP_SERVERS (default localhost:19092 (compose external listener))
 ```
 
-### Local cluster: kind + Redpanda (cluster & resilience)
-Lands with [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md):
+### Local cluster: kind + in-cluster Redpanda (cluster & resilience)
 ```bash
-make up            # Redpanda via docker compose
-make deploy-kind   # kind cluster + manifests (Deployment, Service, PDB, netpol, HPA + KEDA)
+make up            # optional: Redpanda on the host via docker compose (digest-pinned)
+make deploy-kind   # 4-node kind cluster (zone-labeled), StatefulSet Redpanda with PVC,
+                   # app manifests: Deployment/Service/PDB/netpol + scaling (below)
+make install-keda && kubectl apply -f k8s/70-scaledobject.yaml   # lag-based autoscaling
 kubectl -n fraud get pods,pdb,hpa,scaledobject
 ```
+Scaling ownership is exclusive by design: KEDA's webhook rejects a second scaler on the
+same workload, so `deploy-kind` applies the ScaledObject (kafka-lag + cpu triggers; KEDA
+materializes the HPA object) when KEDA is present, and the baseline CPU HPA otherwise.
+
+### Failure injection (resilience evidence)
+```bash
+make probe-semantics   # lag over budget => NotReady; broker loss => NotReady; liveness holds
+make chaos-restart     # kill app pods under live stream: lost=0 dup=0, recovery < 60s
+make chaos-node        # drain the node hosting an app pod: PDB respected, lost=0 dup=0
+make chaos-network     # broker outage under live stream: producer buffers, zero loss after heal
+```
+Every chaos script streams via the datagen harness and ends with `make verify-data`
+(BitSet manifest diff), so resilience is an assertion, not a claim. Measured results are
+recorded in [OCB-4-3](docs/tickets/OCB-4-3-infra-and-resilience.md).
 
 ### Local cloud-services surface: LocalStack (SQS ingest, S3 audit, CloudWatch Logs)
 Lands with [OCB-4-4](docs/tickets/OCB-4-4-cloud-services-surface.md); the same manifests

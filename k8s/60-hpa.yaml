@@ -1,0 +1,25 @@
+# Applied only when KEDA is NOT installed (see Makefile deploy-kind). When KEDA is
+# present, 70-scaledobject.yaml owns scaling (kafka lag + cpu triggers) and materializes
+# its own HPA object; two scalers on one workload are rejected by the KEDA webhook.
+# This baseline CPU HPA is the floor for clusters without KEDA: for queue consumers CPU
+# is the wrong primary signal (a slow single record raises CPU without backlog), so lag
+# leads wherever KEDA exists.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: fraud-detector-cpu
+  namespace: fraud
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: fraud-detector
+  minReplicas: 2
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

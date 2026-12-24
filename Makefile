@@ -1,8 +1,10 @@
 MVN ?= mvn
+KEDA_VERSION ?= 2.21.2
 GEN_MAIN = com.acme.frauddetector.tools.datagen.DataGen
 VERIFY_MAIN = com.acme.frauddetector.tools.datagen.VerifyDecisions
 
-.PHONY: test run demo clean gen verify-data
+.PHONY: test run demo clean gen verify-data up down image deploy-kind install-keda \
+        chaos-restart chaos-node chaos-network probe-semantics
 
 ## Generate synthetic data, e.g. make gen ARGS="file --count 1000000 --out target/datagen --seed 42"
 ## (tooling is test-scoped: never packaged into the boot jar)
@@ -30,3 +32,56 @@ demo:
 
 clean:
 	$(MVN) -q clean
+
+## Local broker (Redpanda, digest-pinned) for demos and chaos runs
+up:
+	docker compose up -d redpanda
+	docker compose ps
+
+down:
+	docker compose down -v
+
+## Build the product image (jar must exist: mvn clean package -DskipTests)
+image:
+	docker build -t fraud-detector:local .
+
+## kind cluster + in-cluster Redpanda + app manifests; KEDA optional (install-keda)
+deploy-kind:
+	kind get clusters | grep -qx fraud || kind create cluster --name fraud \
+	  --config deploy/kind/cluster.yaml --image docker.m.daocloud.io/kindest/node:v1.34.0
+	kubectl label node fraud-worker topology.kubernetes.io/zone=zone-a --overwrite
+	kubectl label node fraud-worker2 topology.kubernetes.io/zone=zone-b --overwrite
+	kubectl label node fraud-worker3 topology.kubernetes.io/zone=zone-c --overwrite
+	$(MVN) -q clean package -DskipTests
+	docker build -t fraud-detector:local .
+	kind load docker-image fraud-detector:local --name fraud
+	kubectl apply -f k8s/00-namespace.yaml -f k8s/05-redpanda.yaml -f k8s/10-configmap.yaml \
+	  -f k8s/20-secret-example.yaml -f k8s/30-deployment.yaml -f k8s/50-pdb.yaml \
+	  -f k8s/55-netpol.yaml
+	@kubectl get crd scaledobjects.keda.sh >/dev/null 2>&1 \
+	  && kubectl apply -f k8s/70-scaledobject.yaml \
+	  || kubectl apply -f k8s/60-hpa.yaml
+	kubectl -n fraud rollout status sts/redpanda --timeout=180s
+	kubectl -n fraud rollout status deploy/fraud-detector --timeout=180s
+	@kubectl get crd scaledobjects.keda.sh >/dev/null 2>&1 \
+	  || echo "KEDA not installed: baseline CPU HPA applied; run 'make install-keda' then re-run deploy-kind for lag-based scaling"
+
+## KEDA operator via helm. github release downloads and the ghcr chart OCI are blocked
+## on the authoring network; kedacore.github.io charts repo is reachable.
+install-keda:
+	helm repo add kedacore https://kedacore.github.io/charts >/dev/null 2>&1 || true
+	helm repo update kedacore >/dev/null 2>&1
+	helm upgrade --install keda kedacore/keda --version $(KEDA_VERSION) \
+	  --namespace keda --create-namespace --wait --timeout 300s
+
+chaos-restart:
+	bash tools/chaos/chaos-restart.sh
+
+chaos-node:
+	bash tools/chaos/chaos-node.sh
+
+chaos-network:
+	bash tools/chaos/chaos-network.sh
+
+probe-semantics:
+	bash tools/chaos/probe-semantics.sh

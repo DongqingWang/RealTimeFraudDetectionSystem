@@ -1,5 +1,7 @@
 package com.acme.frauddetector.ingest;
 
+import java.util.concurrent.atomic.AtomicLong;
+
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +29,7 @@ public class TransactionListener {
     private final AccountIndex accountIndex;
     private final Counter dedupHits;
     private final Counter lateEvents;
+    private final AtomicLong processed = new AtomicLong();
 
     public TransactionListener(ObjectMapper mapper, DecisionService decisionService, DedupGate dedup,
                                EventClock eventClock, AccountIndex accountIndex, MeterRegistry metrics) {
@@ -39,6 +42,11 @@ public class TransactionListener {
         this.lateEvents = Counter.builder("fraud_late_total").register(metrics);
     }
 
+    /** monotonic count of records handled; the watchdog uses it to detect stalls */
+    public long processedTotal() {
+        return processed.get();
+    }
+
     @KafkaListener(topics = "${fraud.topics.transactions}")
     public void onRecord(ConsumerRecord<String, String> record, Acknowledgment ack) {
         // deserialization failures propagate to the error handler: bounded retry, then DLQ
@@ -47,6 +55,7 @@ public class TransactionListener {
         String prior = dedup.reserve(txn.txnId());
         if (prior != null) {
             dedupHits.increment();
+            processed.incrementAndGet();
             log.info("duplicate txnId={} suppressed (first decision {})", txn.txnId(), prior);
             ack.acknowledge();
             return;
@@ -63,6 +72,7 @@ public class TransactionListener {
         }
         dedup.bind(txn.txnId(), decision.decisionId());
         accountIndex.record(txn.accountId(), decision.decisionId());
+        processed.incrementAndGet();
         ack.acknowledge();
     }
 }

@@ -1,0 +1,27 @@
+# Applied only when KEDA IS installed. Lag is the primary signal for queue consumers;
+# the cpu trigger keeps the old floor inside the same scaler. KEDA materializes an HPA
+# object (keda-hpa-fraud-detector), so `kubectl get hpa` is non-empty either way.
+# maxReplicaCount equals the topic partition count: extra consumers would idle.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: fraud-detector-lag
+  namespace: fraud
+spec:
+  scaleTargetRef:
+    name: fraud-detector
+  minReplicaCount: 2
+  maxReplicaCount: 2
+  pollingInterval: 5
+  cooldownPeriod: 60
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: redpanda.fraud.svc.cluster.local:9092
+        consumerGroup: fraud-detector
+        topic: fraud.transactions
+        lagThreshold: "1000"
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: "70"

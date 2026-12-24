@@ -1,0 +1,67 @@
+# Stateful broker: a PVC keeps topic topology and data across restarts, so chaos runs
+# test outage/recovery instead of silently resetting the cluster (a Deployment with
+# emptyDir recreated topics with 1 partition and collapsed consume throughput).
+# Production would use MSK / self-hosted Kafka with proper replication instead.
+apiVersion: v1
+kind: Service
+metadata:
+  name: redpanda
+  namespace: fraud
+spec:
+  selector: { app: redpanda }
+  ports:
+    - name: kafka
+      port: 9092
+      targetPort: 9092
+    - name: kafka-external
+      port: 19092
+      targetPort: 19092
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redpanda
+  namespace: fraud
+  labels: { app: redpanda }
+spec:
+  serviceName: redpanda
+  replicas: 1
+  selector:
+    matchLabels: { app: redpanda }
+  template:
+    metadata:
+      labels: { app: redpanda }
+    spec:
+      containers:
+        - name: redpanda
+          image: docker.m.daocloud.io/redpandadata/redpanda@sha256:ba4172f2ca0b196344b96a41e0ce557ddd3fab46523b0724df313ab87886ecdd
+          args:
+            - redpanda
+            - start
+            - --mode
+            - dev-container
+            - --smp
+            - "1"
+            - --memory
+            - 768M
+            - --overprovisioned
+            - --kafka-addr
+            - internal://0.0.0.0:9092,external://0.0.0.0:19092
+            - --advertise-kafka-addr
+            - internal://redpanda.fraud.svc.cluster.local:9092,external://localhost:19092
+          ports:
+            - containerPort: 9092
+            - containerPort: 19092
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/redpanda/data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

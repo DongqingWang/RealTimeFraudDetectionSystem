@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fraud-detector-config
+  namespace: fraud
+data:
+  KAFKA_BOOTSTRAP_SERVERS: "redpanda.fraud.svc.cluster.local:9092"
+  RULES_CONFIG_PATH: "file:/config/rules.yaml"
+  WATCHLIST_PATH: "file:/config/watchlist.csv"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fraud-rules
+  namespace: fraud
+data:
+  rules.yaml: |
+    ruleSetVersion: rs-kind-1
+    policy: { reviewScore: 40, blockScore: 80, combine: max }
+    nodes:
+      - id: amount
+        type: threshold
+        score: 60
+        params: { field: amountMinor, op: gt, value: 100000 }
+      - id: watchlist
+        type: watchlist
+        score: 90
+        pruneOnHit: true
+  watchlist.csv: |
+    acct-watch-1
+    acct-watch-2

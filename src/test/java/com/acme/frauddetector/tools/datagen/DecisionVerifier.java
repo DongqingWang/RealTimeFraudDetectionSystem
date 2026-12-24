@@ -24,6 +24,11 @@ public final class DecisionVerifier {
 
     public static Report verify(String brokers, String topic, String batchId,
                                 BitSet sent, Duration idleTimeout) {
+        return verify(brokers, topic, batchId, sent, idleTimeout, Duration.ofSeconds(120));
+    }
+
+    public static Report verify(String brokers, String topic, String batchId,
+                                BitSet sent, Duration idleTimeout, Duration maxWait) {
         Properties props = new Properties();
         props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers);
         props.put(ConsumerConfig.GROUP_ID_CONFIG, "verify-" + batchId);
@@ -32,11 +37,13 @@ public final class DecisionVerifier {
         props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
         BitSet seen = new BitSet();
         long duplicates = 0;
-        long lastProgress = System.currentTimeMillis();
-        long deadline = lastProgress + idleTimeout.toMillis();
+        long start = System.currentTimeMillis();
+        long lastProgress = start;
+        long idleDeadline = lastProgress + idleTimeout.toMillis();
+        long maxDeadline = start + maxWait.toMillis();
         try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(props)) {
             consumer.subscribe(java.util.List.of(topic));
-            while (System.currentTimeMillis() < deadline) {
+            while (System.currentTimeMillis() < idleDeadline && System.currentTimeMillis() < maxDeadline) {
                 int before = seen.cardinality();
                 for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(300))) {
                     String value = record.value();
@@ -57,7 +64,7 @@ public final class DecisionVerifier {
                 }
                 if (seen.cardinality() > before) {
                     lastProgress = System.currentTimeMillis();
-                    deadline = lastProgress + idleTimeout.toMillis();
+                    idleDeadline = lastProgress + idleTimeout.toMillis();
                 }
                 if (seen.cardinality() >= sent.cardinality()) {
                     break;

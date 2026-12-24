@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-detector
+  namespace: fraud
+  labels: { app: fraud-detector }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: fraud-detector }
+  template:
+    metadata:
+      labels: { app: fraud-detector }
+    spec:
+      terminationGracePeriodSeconds: 40
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: fraud-detector }
+      containers:
+        - name: app
+          image: fraud-detector:local
+          imagePullPolicy: Never
+          envFrom:
+            - configMapRef:
+                name: fraud-detector-config
+          env:
+            - name: FRAUD_HEALTH_MAX-IDLE-SECONDS
+              value: "20"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { memory: 768Mi }
+          startupProbe:
+            # JVM cold start under a 250m request can exceed 60s; liveness must not
+            # race startup or the kubelet kill-loops the pod (exit 143)
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            # deliberately NOT lag/broker dependent: killing a lagging pod removes a
+            # consumer and worsens everyone's lag
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: rules, mountPath: /config, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: rules
+          configMap:
+            name: fraud-rules
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fraud-detector
+  namespace: fraud
+spec:
+  selector: { app: fraud-detector }
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

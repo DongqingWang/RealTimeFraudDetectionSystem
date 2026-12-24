@@ -1,0 +1,63 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fraud-default-deny
+  namespace: fraud
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fraud-detector-rules
+  namespace: fraud
+spec:
+  podSelector:
+    matchLabels: { app: fraud-detector }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # kind node subnet: kubelet health probes originate from nodes, not pods
+    - from:
+        - ipBlock: { cidr: 172.18.0.0/16 }
+      ports: [{ protocol: TCP, port: 8080 }]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app: redpanda }
+      ports: [{ protocol: TCP, port: 9092 }]
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports: [{ protocol: UDP, port: 53 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redpanda-rules
+  namespace: fraud
+spec:
+  podSelector:
+    matchLabels: { app: redpanda }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: fraud-detector }
+        # redpanda's own diagnostics (rpk) reach itself via the service name
+        - podSelector:
+            matchLabels: { app: redpanda }
+        # kind node subnet: allows kubectl port-forward from the host for chaos runs
+        - ipBlock: { cidr: 172.18.0.0/16 }
+        # KEDA operator reads consumer lag directly from the broker
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: keda }
+      ports: [{ protocol: TCP, port: 9092 }, { protocol: TCP, port: 19092 }]
+  egress:
+    # default-deny applies to every pod in the namespace; redpanda still needs DNS
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports: [{ protocol: UDP, port: 53 }]

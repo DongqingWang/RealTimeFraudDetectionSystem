@@ -25,6 +25,7 @@ public final class StreamPublisher implements AutoCloseable {
     private final BitSet sentSeqs = new BitSet();
     private final Map<String, Long> classCounts = new ConcurrentHashMap<>();
     private final AtomicLong dupCount = new AtomicLong();
+    private final AtomicLong sendErrors = new AtomicLong();
     private final Object bitsetLock = new Object();
     private final long nanosPerPermit;
     private long nextFreeNanos;
@@ -64,8 +65,8 @@ public final class StreamPublisher implements AutoCloseable {
                     String json = factory.render(seq, dataClass);
                     long effectiveSeq = TransactionFactory.seqOf(parseTxnId(json));
                     producer.send(new ProducerRecord<>(options.topic(),
-                            accountIdOf(json), json));
-                    record(effectiveSeq, dataClass, seq);
+                            accountIdOf(json), json),
+                            (metadata, ex) -> record(effectiveSeq, dataClass, seq, ex));
                 }
             }, "datagen-" + i);
             workers[i].start();
@@ -74,10 +75,17 @@ public final class StreamPublisher implements AutoCloseable {
             worker.join();
         }
         producer.flush();
+        if (sendErrors.get() > 0) {
+            throw new IllegalStateException(sendErrors.get() + " sends failed; manifest not written");
+        }
         return manifest();
     }
 
-    private void record(long effectiveSeq, String dataClass, long seq) {
+    private void record(long effectiveSeq, String dataClass, long seq, Exception ex) {
+        if (ex != null) {
+            sendErrors.incrementAndGet();
+            return;
+        }
         classCounts.merge(dataClass, 1L, Long::sum);
         // undecidable classes never produce a decision, so they must not enter the
         // sent-bitset or every loss assertion would report them as lost
