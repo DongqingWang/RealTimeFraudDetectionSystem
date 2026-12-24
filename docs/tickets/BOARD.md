@@ -13,8 +13,10 @@ coding agent: objective, binding design decisions, acceptance criteria, verifica
 | [OCB-4-5](OCB-4-5-measurement-and-delivery.md) | Load test (e2e latency headline), metrics, docs polish, demo | **DONE** | `3a2f3ab` | two measured load runs lost=0; MetricsExposureIT; demo script |
 | [OCB-4-6](OCB-4-6-data-factory.md) | Synthetic data factory & load/chaos harness (bitset manifests, Zipfian hot accounts, class mixes) | **DONE** | `da27eef` | `mvn verify` (14 unit + 2 IT incl. DataGenStreamIT) + 1M-record measurement |
 | [OCB-4-7](OCB-4-7-rule-dag-external-config.md) | Declarative rule DAG + external hot-reloadable config (parallel waves, prune, shadow) | **DONE** | `ab5d738` | `mvn clean verify` (17 unit + 2 IT) |
+| [OCB-4-9](OCB-4-9-sync-decision-api.md) | Sync decision API: inline POST /api/v1/decisions over the same engine/dedup/audit chain; admission shedding; decision-api role split (listener off, lag readiness UP, CPU HPA) | **DONE** | see git log | DecisionApiIT 6/6 + DecisionApiRoleIT; live curl on the audit cluster (BLOCK score 90, e2e 4ms, idempotent replay); both HPAs' targets visible |
 
-**All tickets closed** (4-1…4-8); repo is delivery-complete. Dependency history: 4-8 was
+**All tickets closed** (4-1…4-9); repo is delivery-complete (OCB-4-9 is a post-audit
+feature extension requested by the owner, not part of the original spec). Dependency history: 4-8 was
 opened from 4-3's chaos-network finding; 4-5's load reports consume the 4-6 harness; 4-4
 consumes LocalStack. Remaining work is optional polish (OCB-4-8 lists tuning candidates
 only if some future environment breaches the SLO).

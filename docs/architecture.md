@@ -3,7 +3,7 @@
 Living document. Updated at every commit; the "as of" marker below must always point at the
 latest commit that changed the system.
 
-**As of commit:** `ee6215c` (pre-submission audit fixes; all tickets done)
+**As of commit:** `45eec49` (OCB-4-9 sync decision API; all tickets done)
 
 ## 1. System context
 
