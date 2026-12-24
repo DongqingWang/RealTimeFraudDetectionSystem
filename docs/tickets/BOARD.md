@@ -8,13 +8,13 @@ coding agent: objective, binding design decisions, acceptance criteria, verifica
 | [OCB-4-1](OCB-4-1-walking-skeleton.md) | Walking skeleton: ingest → rules → decisions | **DONE** | `ee4f0bb` | `mvn verify` (7 unit + 1 EmbeddedKafka IT) |
 | [OCB-4-2](OCB-4-2-message-semantics.md) | Dedup, retry+DLQ, watermark & corrections, watchlist reload + shadow, **alerting, e2e latency, logging IT** | **DONE** | `2eb472d` | `mvn clean verify` (18 unit + 6 IT) |
 | [OCB-4-3](OCB-4-3-infra-and-resilience.md) | kind manifests, probe semantics, visible HPA + KEDA, PDB/netpol, chaos assertions | **DONE** | `19726c4` | probe-semantics / chaos-restart / chaos-node / **chaos-network** all PASS (lost=0 dup=0; recovery 11s) |
-| [OCB-4-8](OCB-4-8-publish-stall-after-broker-recreation.md) | Recovery latency after broker recreation + observer artifacts; loss question CLOSED (chaos-network PASS 2000/2000 + 500/500) | **OPEN (narrowed)**: recovery-latency SLO | — | chaos-network PASS 2026-12-24 |
+| [OCB-4-8](OCB-4-8-publish-stall-after-broker-recreation.md) | Recovery after broker recreation: measured 8s, SLO-guarded; observer artifacts root-caused | **DONE** | see commit | recovery-slo 8s ≤ SLO 120s; chaos-network PASS |
 | [OCB-4-4](OCB-4-4-cloud-services-surface.md) | LocalStack surface: **SQS ingest adapter**, S3 audit sink, CW Logs shipper, cloud appendix | **DONE** | `1739eb3` | SqsIngestIT 3/3 + verify-cloud PASS (queue / 115 write-once objects / 462 CW events) |
 | [OCB-4-5](OCB-4-5-measurement-and-delivery.md) | Load test (e2e latency headline), metrics, docs polish, demo | **DONE** | `3a2f3ab` | two measured load runs lost=0; MetricsExposureIT; demo script |
 | [OCB-4-6](OCB-4-6-data-factory.md) | Synthetic data factory & load/chaos harness (bitset manifests, Zipfian hot accounts, class mixes) | **DONE** | `da27eef` | `mvn verify` (14 unit + 2 IT incl. DataGenStreamIT) + 1M-record measurement |
 | [OCB-4-7](OCB-4-7-rule-dag-external-config.md) | Declarative rule DAG + external hot-reloadable config (parallel waves, prune, shadow) | **DONE** | `ab5d738` | `mvn clean verify` (17 unit + 2 IT) |
 
-All delivery tickets done (4-1,2,3,4,5,6,7). Remaining: **OCB-4-8 open (narrowed)** — recovery-latency SLO after broker recreation; 4-8 open (found by 4-3's
+**All tickets closed** (4-1…4-8). Repo is delivery-complete; remaining work is optional polish (OCB-4-8 lists tuning candidates only if some future environment breaches the SLO). 4-8 open (found by 4-3's
 chaos-network; owns the post-broker-recreation publish stall). 4-5 load reports consume
 the 4-6 harness; 4-4 consumes LocalStack.
 

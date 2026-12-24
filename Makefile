@@ -111,6 +111,10 @@ chaos-network:
 probe-semantics:
 	bash tools/chaos/probe-semantics.sh
 
+## Broker-recreation recovery SLO: broker Ready -> first decision (default SLO 120s)
+recovery-slo:
+	bash tools/chaos/recovery-slo.sh
+
 ## SQS ingest IT against compose LocalStack (skipped automatically without SQS_IT_ENDPOINT)
 it-sqs:
 	docker compose up -d localstack

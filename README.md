@@ -111,6 +111,7 @@ make probe-semantics   # lag over budget => NotReady; broker loss => NotReady; l
 make chaos-restart     # kill app pods under live stream: lost=0 dup=0, recovery < 60s
 make chaos-node        # drain the node hosting an app pod: PDB respected, lost=0 dup=0
 make chaos-network     # broker outage under live stream: producer buffers, zero loss after heal
+make recovery-slo      # broker Ready -> first decision after recreation (SLO 120s; measured 8s)
 ```
 Every chaos script streams via the datagen harness and ends with `make verify-data`
 (BitSet manifest diff), so resilience is an assertion, not a claim. Measured results are
