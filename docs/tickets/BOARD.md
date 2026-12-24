@@ -14,9 +14,30 @@ coding agent: objective, binding design decisions, acceptance criteria, verifica
 | [OCB-4-6](OCB-4-6-data-factory.md) | Synthetic data factory & load/chaos harness (bitset manifests, Zipfian hot accounts, class mixes) | **DONE** | `da27eef` | `mvn verify` (14 unit + 2 IT incl. DataGenStreamIT) + 1M-record measurement |
 | [OCB-4-7](OCB-4-7-rule-dag-external-config.md) | Declarative rule DAG + external hot-reloadable config (parallel waves, prune, shadow) | **DONE** | `ab5d738` | `mvn clean verify` (17 unit + 2 IT) |
 
-**All tickets closed** (4-1…4-8). Repo is delivery-complete; remaining work is optional polish (OCB-4-8 lists tuning candidates only if some future environment breaches the SLO). 4-8 open (found by 4-3's
-chaos-network; owns the post-broker-recreation publish stall). 4-5 load reports consume
-the 4-6 harness; 4-4 consumes LocalStack.
+**All tickets closed** (4-1…4-8); repo is delivery-complete. Dependency history: 4-8 was
+opened from 4-3's chaos-network finding; 4-5's load reports consume the 4-6 harness; 4-4
+consumes LocalStack. Remaining work is optional polish (OCB-4-8 lists tuning candidates
+only if some future environment breaches the SLO).
+
+**Pre-submission audit (2026-12-24/25)** — every host command in README re-run verbatim on a
+clean clone and this tree: `mvn clean verify` green (18 unit + 9 IT, 3 skipped) with a tooling-free jar (0 datagen/
+demo/loadtest entries, asserted after `clean`); 1M file gen; 200k stream + verify lost=0;
+`make demo` 20/20 decisions (16 APPROVE / 3 REVIEW / 1 BLOCK). Fresh kind cluster chain:
+deploy-kind → deploy-cloud → probe-semantics PASS → chaos-restart PASS (recovery 6s,
+10000/10000 lost=0) → verify-cloud PASS (queue / 16 write-once objects / 184 CW events) →
+recovery-slo PASS (15s ≤ SLO 120s; the 8s in OCB-4-8 is that run's measurement) →
+chaos-network PASS (2000/2000 + 500/500 lost=0 dup=0). KEDA re-install blocked by ghcr
+blob-CDN unreachability at audit time (baseline HPA + vendored metrics-server used
+instead; KEDA path unchanged in git). Fixes the audit forced:
+datagen/verify broker defaults 9092→19092 (9092 is the in-cluster listener, unreachable
+from the host); `install-keda` now drops the baseline HPA first (KEDA webhook rejects
+HPA+ScaledObject coexistence); `deploy-cloud` pre-loads LocalStack/awscli images into the
+kind nodes (`deploy/kind/load-cloud-images.sh`); `make demo` reworked — Boot 4's
+`spring-boot.run.useTestClasspath` silently failed to load the test-scope demo bean, so
+`SyntheticSource`/`DemoSourceIT` were deleted and demo now orchestrates the packaged jar
+plus the datagen tool (jar-cleanliness assertion unchanged); `recovery-slo` added to the
+Makefile's documented targets; kind's missing metrics-server vendored as
+`k8s/65-metrics-server.yaml` (without it the HPA CPU target reads `<unknown>` forever).
 
 ## Rules of the board
 
