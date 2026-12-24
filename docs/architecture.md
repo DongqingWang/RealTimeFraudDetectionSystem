@@ -3,7 +3,7 @@
 Living document. Updated at every commit; the "as of" marker below must always point at the
 latest commit that changed the system.
 
-**As of commit:** `1739eb3` (OCB-4-4)
+**As of commit:** `3a2f3ab` (OCB-4-5, delivery complete)
 
 ## 1. System context
 
