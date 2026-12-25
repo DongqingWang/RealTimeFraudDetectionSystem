@@ -1,6 +1,6 @@
 # OCB-4-1 — Walking skeleton
 
-**Status:** DONE · **Commit:** `ee4f0bb` · **Depends on:** —
+**Status:** DONE · **Commit:** `949c12c` · **Depends on:** —
 
 ## Objective
 Prove the pipeline end to end with the smallest honest implementation: consume

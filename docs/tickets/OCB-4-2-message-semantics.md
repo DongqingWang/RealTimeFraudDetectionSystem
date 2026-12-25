@@ -1,6 +1,6 @@
 # OCB-4-2 — Message semantics, alerting, end-to-end latency, logging contract
 
-**Status:** DONE · **Commit:** `2eb472d` · **Depends on:** OCB-4-1 (`ee4f0bb`), OCB-4-7 (engine)
+**Status:** DONE · **Commit:** `2765db6` · **Depends on:** OCB-4-1 (`949c12c`), OCB-4-7 (engine)
 
 ## Objective
 Make the pipeline correct under Kafka realities (duplicates, poison, late events,
@@ -76,7 +76,7 @@ BOARD row updated.
 - Watermark is single in-process while listener concurrency = 1; raising concurrency
   requires per-partition watermarks (follow-up, not this ticket).
 
-## Deviations recorded at implementation (`2eb472d`)
+## Deviations recorded at implementation (`2765db6`)
 - **Correction semantics concretized**: `correctionOf` anchors to the latest prior
   decisionId of the same account; the correction record is the late txn's own decision
   (additive). Earlier decisions are never mutated. This preserves the ticket wording

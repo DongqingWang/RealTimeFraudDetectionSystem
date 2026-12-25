@@ -3,7 +3,7 @@
 Living document. Updated at every commit; the "as of" marker below must always point at the
 latest commit that changed the system.
 
-**As of commit:** `45eec49` (OCB-4-9 sync decision API; all tickets done)
+**As of commit:** `8a56b17` (OCB-4-9 sync decision API; all tickets done)
 
 ## 1. System context
 
@@ -98,7 +98,7 @@ is in git (no secrets exist yet; OCB-4-3 introduces Secret handling).
 
 ## 6. Quality attributes — current vs target
 
-| Attribute | Now (`ee4f0bb`) | Target | Ticket |
+| Attribute | Now (`949c12c`) | Target | Ticket |
 |---|---|---|---|
 | Correctness under duplicates | not protected | dedup on txnId | **current (OCB-4-2)** |
 | Poison-message isolation | log+commit | retry → DLQ | **current (OCB-4-2)** |
