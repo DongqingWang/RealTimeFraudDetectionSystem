@@ -2,7 +2,7 @@
 
 ![build](https://img.shields.io/badge/build-passing-brightgreen)
 ![coverage](https://img.shields.io/badge/line_coverage-79.2%25-yellowgreen)
-![tests](https://img.shields.io/badge/tests-36_passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-41_passing-brightgreen)
 ![e2e p50](https://img.shields.io/badge/e2e_p50-18.8_ms-blue)
 ![chaos](https://img.shields.io/badge/chaos-lost%3D0_dup%3D0-success)
 ![recovery](https://img.shields.io/badge/broker_recovery-8s_vs_SLO_120s-blue)
@@ -74,7 +74,7 @@ What each layer proves:
 | Rule logic & boundaries | `mvn test` | threshold is strictly-greater; score bands map to outcomes; watchlist evidence carries list version; admission saturation/release |
 | End-to-end pipeline | `mvn verify` | 4 transactions (normal / over-threshold / watchlisted / boundary) each receive **exactly one** decision with the expected outcome, through a real Kafka broker |
 | Message semantics (dup/DLQ/late/shadow), alerting, logging contract | `mvn verify` | proven by `MessageSemanticsIT`, `ShadowModeIT`, `DecisionLoggingIT` |
-| Sync API contract | `mvn verify` | `DecisionApiIT` (inline decision + audit chain, idempotent replay, HTTP+Kafka dual-path single decision, 400/409/503) + `DecisionApiRoleIT` (listener-off role) |
+| Sync API contract | `mvn verify` | `DecisionApiIT` (inline decision + audit chain, idempotent replay, HTTP+Kafka dual-path single decision, 400/409/503) + `DecisionApiRoleIT` (listener-off role) + `OpenApiSpecTest` (openapi.yaml ↔ code drift) |
 | Cloud surface (SQS/S3/CW) | `make it-sqs` + `make verify-cloud` | `SqsIngestIT` endpoint-driven; in-cluster LocalStack assertions |
 | Failure injection (pod/broker/node) | `make chaos-*` | zero loss, zero duplicate decisions, bounded recovery — [results table](#failure-injection) |
 | Performance | `make load` | committed run summaries — [results table](#performance) |
@@ -135,6 +135,22 @@ make gen ARGS="file --count 1000000 --out target/datagen --seed 42 \
 make gen ARGS="stream --count 200000 --rate 5000 --threads 4 --seed 7 --out target/datagen"
 make verify-data ARGS="--manifest target/datagen --expect-dedup true"
 ```
+
+Measured scale (every row a run, not a capacity claim):
+
+| What | Volume | Evidence |
+|---|---|---|
+| file generation (NDJSON + manifest + bitset) | **1,000,000 records ≈ 328 MB** in 3.8 s | re-measured 2026-12-25 (`--seed 42` is byte-reproducible) |
+| largest single stream through the running system | **200,000** — lost=0 dup=0 | pre-submission audit rerun (BOARD) |
+| load runs | 12,000 (below capacity) / 60,000 (4× oversubscribed) | [tools/loadtest/results/](tools/loadtest/results/) |
+| chaos runs | 10,000 (restart/node) · 2,000 + 500 (network) · 600 drip (recovery-slo) · 20 (demo) | tickets + BOARD audit record |
+| generator headroom | bitset is ~12.5 MB per **100 M** seqs; `count` is a `long` — generation at ≥100 M is *structurally* supported but **untested**, and no doc claims it | — |
+
+Derived, not measured: streaming 1M records through one instance at the measured
+~320 rec/s drain rate takes ~52 min — the way to go bigger is more partitions and
+instances, not a bigger number on a 4-CPU VM. The 1M file run's class mix lands
+exactly on the requested ratios: normal 823,087 · over 96,877 (~9.7%) · watch 48,390
+(~4.8%) · late 20,089 (2%) · dup ~10k (1%) · malformed 1,000 (0.1%) · poison 502.
 
 The generator and verifier live in **test scope** (`src/test/java`), so they are never
 packaged into the boot jar or the deployed image — load tooling is not product code.
@@ -263,6 +279,13 @@ curl -s localhost:18080/api/v1/decisions/demo-1     # replay-window lookup
 Live cluster measurement: **BLOCK, score 90** (amount 60 + watchlist 90, both with
 evidence strings), rules 2 ms, e2e 4 ms; replay returns the identical `decisionId`
 with `X-Dedup-Replay: true`.
+
+**API documentation:** [docs/api/openapi.yaml](docs/api/openapi.yaml) (OpenAPI 3.1).
+Hand-written deliberately — no springdoc runtime dependency, no swagger endpoint in the
+product jar — but not take-my-word-for-it either: `OpenApiSpecTest` reflects the schema
+field sets against the `Transaction`/`Decision`/`RuleHit` record components and asserts
+every path, status code and response header, so the spec cannot silently drift from the
+code.
 
 | Response | Meaning |
 |---|---|

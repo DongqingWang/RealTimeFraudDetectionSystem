@@ -1,0 +1,146 @@
+openapi: 3.1.0
+info:
+  title: fraud-detector — synchronous decision API
+  version: 1.0.0
+  description: |
+    Inline fraud decisions over the SAME engine, dedup gate and audit chain as the
+    Kafka pipeline (OCB-4-9). The decision is always published to `fraud.decisions`
+    and `fraud.alerts` asynchronously; publishing never sits in the response path.
+    Served by the `fraud-decision-api` role (`FRAUD_INGEST_KAFKA_ENABLED=false`).
+    Drift between this file and the code is caught by `OpenApiSpecTest`, which
+    reflects the schema fields against the domain records.
+servers:
+  - url: http://localhost:18080
+    description: kubectl -n fraud port-forward svc/fraud-decision-api 18080:8080
+paths:
+  /api/v1/decisions:
+    post:
+      operationId: decide
+      summary: Evaluate one transaction inline
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Transaction'
+      responses:
+        '200':
+          description: >
+            Decision for this transaction. A duplicate txnId inside the replay
+            window returns the ORIGINAL decision with X-Dedup-Replay: true
+            (exactly-once semantics per pod).
+          headers:
+            X-Decision-Id:
+              description: Identifier of the (possibly original) decision.
+              schema: { type: string }
+            X-Dedup-Replay:
+              description: Present and true when this is an idempotent replay.
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '400':
+          description: Unparsable body, or missing txnId/accountId.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: >
+            Duplicate txnId whose original decision was evicted from the bounded
+            replay window; the decision remains in the fraud.decisions audit chain.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: >
+            Admission saturated (fraud.api.max-concurrent requests in flight).
+            Load is shed, never queued past the latency budget.
+          headers:
+            Retry-After:
+              description: Seconds to back off before retrying.
+              schema: { type: string, example: '1' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/decisions/{txnId}:
+    get:
+      operationId: lookup
+      summary: Replay-window lookup for polling clients
+      parameters:
+        - name: txnId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: The decision, still inside the replay window (50k entries / 1h).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        '404':
+          description: Unknown txnId, or evicted from the replay window (audit chain still authoritative).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Transaction:
+      type: object
+      description: >
+        Amounts are integer minor units; timestamps UTC. cardToken only — a raw PAN
+        must never enter this pipeline (PCI DSS).
+      required: [txnId, accountId]
+      properties:
+        txnId: { type: string, description: 'Stream id is <batchId>-<seq:012>; API ids are caller-chosen.' }
+        accountId: { type: string }
+        amountMinor: { type: integer, format: int64 }
+        currency: { type: string, description: ISO code }
+        merchantId: { type: string }
+        countryCode: { type: string }
+        channel: { type: string }
+        occurredAt: { type: string, format: date-time }
+        cardToken: { type: string }
+    Decision:
+      type: object
+      description: Immutable, self-explaining decision record (schema shared with fraud.decisions).
+      properties:
+        decisionId: { type: string }
+        txnId: { type: string }
+        accountId: { type: string }
+        outcome:
+          $ref: '#/components/schemas/Outcome'
+        score: { type: integer }
+        matchedRules:
+          type: array
+          items:
+            $ref: '#/components/schemas/RuleHit'
+        ruleSetVersion: { type: string }
+        latencyMs: { type: integer, format: int64 }
+        e2eLatencyMs: { type: integer, format: int64 }
+        latencySource: { type: string }
+        correction: { type: boolean }
+        correctionOf: { type: [string, 'null'] }
+        decidedAt: { type: string, format: date-time }
+    RuleHit:
+      type: object
+      properties:
+        ruleId: { type: string }
+        ruleVersion: { type: string }
+        score: { type: integer }
+        evidence: { type: string, description: 'Human-readable why (e.g. "amountMinor gt 100000 (actual=750000)").' }
+        shadow: { type: boolean, description: 'Recorded but excluded from scoring.' }
+    Outcome:
+      type: string
+      enum: [APPROVE, REVIEW, BLOCK]
+    Error:
+      type: object
+      properties:
+        error: { type: string, example: overloaded }
+        txnId: { type: string }
+        detail: { type: string }
