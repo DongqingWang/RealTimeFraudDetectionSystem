@@ -2,7 +2,7 @@
 
 ![build](https://img.shields.io/badge/build-passing-brightgreen)
 ![coverage](https://img.shields.io/badge/line_coverage-79.2%25-yellowgreen)
-![tests](https://img.shields.io/badge/tests-41_passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-43_passing-brightgreen)
 ![e2e p50](https://img.shields.io/badge/e2e_p50-18.8_ms-blue)
 ![chaos](https://img.shields.io/badge/chaos-lost%3D0_dup%3D0-success)
 ![recovery](https://img.shields.io/badge/broker_recovery-8s_vs_SLO_120s-blue)

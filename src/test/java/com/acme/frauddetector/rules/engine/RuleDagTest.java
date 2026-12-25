@@ -137,4 +137,42 @@ class RuleDagTest {
         assertThat(evaluation.outcome()).isEqualTo(Outcome.APPROVE);
         assertThat(evaluation.hits()).singleElement().satisfies(hit -> assertThat(hit.shadow()).isTrue());
     }
+
+    @Test
+    void scoreBandsAreInclusiveExactlyAtTheThresholds() {
+        // the money-critical line: 39/40 and 79/80 must not round the same way.
+        // policy is (review 40, block 80) with >= semantics, asserted at the edge,
+        // not just in the middle of a band
+        for (int[] band : new int[][]{{39, 0}, {40, 1}, {79, 1}, {80, 2}}) {
+            RuleSetSpec spec = new RuleSetSpec("rs-band", new RuleSetSpec.PolicySpec(40, 80, "max"), List.of(
+                    node("n", "constant", band[0], List.of(), false, false, Map.of("hit", "true"))));
+            Outcome expected = switch (band[1]) {
+                case 0 -> Outcome.APPROVE;
+                case 1 -> Outcome.REVIEW;
+                default -> Outcome.BLOCK;
+            };
+            RuleEvaluation evaluation = CompiledRuleSet.compile(spec, nodeTypes()).evaluate(txn(10, "a"), DIRECT);
+            assertThat(evaluation.outcome())
+                    .as("score %d with policy(40,80)", band[0])
+                    .isEqualTo(expected);
+        }
+    }
+
+    @Test
+    void multipleHitsAreAllRecordedWithEvidenceAndTheMaxDecides() {
+        // the real fraud shape: amount AND watchlist fire on one transaction;
+        // every hit must be visible for explainability, aggregation decides once
+        RuleSetSpec spec = new RuleSetSpec("rs-combo", new RuleSetSpec.PolicySpec(40, 80, "max"), List.of(
+                node("amount", "constant", 60, List.of(), false, false, Map.of("hit", "true")),
+                node("watchlist", "constant", 90, List.of(), false, false, Map.of("hit", "true"))));
+        RuleEvaluation evaluation = CompiledRuleSet.compile(spec, nodeTypes()).evaluate(txn(750_000, "acct-watch-1"), DIRECT);
+        assertThat(evaluation.outcome()).isEqualTo(Outcome.BLOCK);
+        assertThat(evaluation.score()).isEqualTo(90);
+        assertThat(evaluation.hits()).extracting("ruleId", "score")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("amount", 60),
+                        org.assertj.core.groups.Tuple.tuple("watchlist", 90));
+        assertThat(evaluation.hits()).allSatisfy(hit -> assertThat(hit.evidence()).isNotBlank());
+        assertThat(evaluation.executedNodes()).containsExactly("amount", "watchlist");
+        assertThat(evaluation.prunedNodes()).isEmpty();
+    }
 }
