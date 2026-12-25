@@ -1,0 +1,130 @@
+# Minimal Prometheus scrape of both app roles (monitoring evidence for take-home scope).
+# Why static_configs instead of ServiceMonitor/Prometheus Operator: zero extra CRDs and
+# RBAC surface for two services; the kube-prometheus-stack shape is the production swap
+# documented in README (same scrape targets become ServiceMonitors).
+# Image: pulled via the daocloud mirror on the authoring network, imported into the
+# kind nodes with docker save | ctr -n k8s.io images import (see deploy/kind/load-cloud-images.sh).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: fraud
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 10s
+      scrape_timeout: 5s
+    scrape_configs:
+      - job_name: fraud-detector
+        metrics_path: /actuator/prometheus
+        static_configs:
+          - targets: [fraud-detector.fraud.svc.cluster.local:8080]
+            labels: { role: detector }
+      - job_name: fraud-decision-api
+        metrics_path: /actuator/prometheus
+        static_configs:
+          - targets: [fraud-decision-api.fraud.svc.cluster.local:8080]
+            labels: { role: decision-api }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: fraud
+  labels: { app: prometheus }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: prometheus }
+  template:
+    metadata:
+      labels: { app: prometheus }
+    spec:
+      containers:
+        - name: prometheus
+          image: m.daocloud.io/docker.io/prom/prometheus:v2.55.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prom
+            - --storage.tsdb.retention.time=2h
+          ports:
+            - containerPort: 9090
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /-/ready, port: 9090 }
+            periodSeconds: 5
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus, readOnly: true }
+            - { name: data, mountPath: /prom }
+      volumes:
+        - name: config
+          configMap: { name: prometheus-config }
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: fraud
+spec:
+  selector: { app: prometheus }
+  ports:
+    - name: ui
+      port: 9090
+      targetPort: 9090
+---
+# default-deny is union-permissive: scrape traffic needs BOTH the prometheus egress and
+# an ingress allowance on the app pods — netpol is the one thing that bites silently here
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-rules
+  namespace: fraud
+spec:
+  podSelector:
+    matchLabels: { app: prometheus }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: 172.18.0.0/16 }   # probes + port-forward from nodes
+      ports: [{ protocol: TCP, port: 9090 }]
+  egress:
+    - to:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [fraud-detector, fraud-decision-api]
+      ports: [{ protocol: TCP, port: 8080 }]
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports: [{ protocol: UDP, port: 53 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fraud-app-ingress-prometheus
+  namespace: fraud
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [fraud-detector, fraud-decision-api]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: prometheus }
+      ports: [{ protocol: TCP, port: 8080 }]

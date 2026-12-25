@@ -178,6 +178,7 @@ make deploy-kind   # 4-node kind cluster (zone-labeled), StatefulSet Redpanda wi
 make install-keda   # drops the baseline CPU HPA first (KEDA webhook forbids two
                     # scalers on one workload), then installs the operator
 kubectl apply -f k8s/70-scaledobject.yaml   # lag-based autoscaling (KEDA materializes an HPA)
+kubectl apply -f k8s/90-prometheus.yaml     # optional: scrape both roles' /actuator/prometheus
 kubectl -n fraud get pods,pdb,hpa,scaledobject
 ```
 Scaling ownership is exclusive by design: KEDA's webhook rejects a second scaler on the
@@ -188,6 +189,15 @@ the upstream v0.7.2 release, image mirror-pinned): kind does not ship it, and wi
 the HPA CPU target reads `<unknown>` forever. Expect targets ~30s after rollout:
 `kubectl -n fraud get hpa` (measured on the audit cluster: detector `7%/70%`,
 decision-api `2%/70%`).
+Monitoring: all `fraud_*` metrics are Micrometer instruments exposed on
+`/actuator/prometheus` (percentiles via `publishPercentiles`; enable
+`publishPercentileHistogram` if you want PromQL-side arbitrary quantiles).
+`k8s/90-prometheus.yaml` is a self-contained optional scrape stack (static_configs +
+the netpol allowances scraping needs); live-verified end-to-end 2026-12-25: both
+targets `up`, PromQL read `p50=96.5 ms / p95=113.2 ms` e2e during a 1500 rec/s burst
+(the rate above capacity inflates queue time vs the 18.8 ms below-capacity figure —
+consistent with the committed load runs, and exactly why the metric is window-scoped).
+Production shape = kube-prometheus-stack + ServiceMonitors + Alertmanager rules.
 
 ### Failure injection
 
