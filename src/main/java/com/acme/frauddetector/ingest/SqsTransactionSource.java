@@ -24,7 +24,7 @@ import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Managed-queue ingest path (the assignment names SQS/PubSub/Ali MS). SQS offers no
+ * Managed-queue ingest path (the spec names SQS/PubSub/Ali MS). SQS offers no
  * replay and no partition ordering, so this transport is a compliance/demo surface:
  * stateless rules are transport-independent, and dedup makes dual-source delivery safe.
  * Poison records are deleted after logging — SQS has no DLQ wiring here by design.

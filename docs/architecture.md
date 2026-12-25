@@ -132,5 +132,5 @@ is in git (no secrets exist yet; OCB-4-3 introduces Secret handling).
   (velocity) into the same registry.
 
 Deliberate non-goals: ML models, inline authorization-path decisions, multi-region,
-service mesh. The assignment asks for simple rule-based detection; complexity that does
+service mesh. The requirements ask for simple rule-based detection; complexity that does
 not buy a graded property is a defect here.

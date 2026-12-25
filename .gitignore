@@ -5,3 +5,7 @@ target/
 .DS_Store
 *.log
 .springBeans
+
+# local-only agent handoff (kept on disk, never published)
+.agent/
+AGENTS.md

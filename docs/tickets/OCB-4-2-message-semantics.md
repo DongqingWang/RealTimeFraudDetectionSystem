@@ -4,7 +4,7 @@
 
 ## Objective
 Make the pipeline correct under Kafka realities (duplicates, poison, late events,
-changing rules) **and** close the assignment's "notify (log, alert)" and
+changing rules) **and** close the spec's "notify (log, alert)" and
 "integration tests verify message queue **and logging**" requirements.
 
 ## Binding design decisions (do not re-litigate; record deviations with reasons)

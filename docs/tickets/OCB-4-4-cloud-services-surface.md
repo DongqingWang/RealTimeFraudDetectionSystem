@@ -28,7 +28,7 @@
    this transport by design; the Kafka path owns the DLQ story).
 
 ## Objective
-Close the assignment's literal cloud-service requirements without cloud spend, by
+Close the spec's literal cloud-service requirements without cloud spend, by
 exercising **AWS APIs locally through LocalStack**: an SQS ingest path (the requirement
 names SQS/Pub/Sub/Ali MS), an immutable S3 audit sink, and a CloudWatch Logs pipeline.
 Also write the untested-but-reviewed cloud appendix for EKS/GKE/ACK.

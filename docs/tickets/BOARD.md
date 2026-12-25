@@ -54,6 +54,6 @@ Makefile's documented targets; kind's missing metrics-server vendored as
 3. Binding design decisions inside a ticket are not open for re-litigation by the
    implementing agent; deviations must be written back into the ticket with a reason.
 4. Nothing may claim an unmeasured number (throughput, latency) in any doc.
-5. Every requirement line of the assignment spec maps to at least one acceptance
+5. Every requirement line of the original spec maps to at least one acceptance
    criterion somewhere on this board (gap review 2026-12-23: alerting, logging IT,
    HPA visibility, SQS literal compliance, e2e latency, cloud logging pipeline).

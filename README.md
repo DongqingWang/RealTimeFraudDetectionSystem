@@ -377,6 +377,6 @@ broker recreation (measured, SLO-guarded) →
 [OCB-4-8](docs/tickets/OCB-4-8-publish-stall-after-broker-recreation.md). Sync API and
 role split (incl. the per-pod dedup/replay limitation) →
 [OCB-4-9](docs/tickets/OCB-4-9-sync-decision-api.md).
-Stateful rule nodes (velocity, geo-velocity) are not implemented — the assignment
-requires amount + suspicious-account rules only; the OCB-4-7 node registry is the
+Stateful rule nodes (velocity, geo-velocity) are not implemented — the requirements
+spec asks for amount + suspicious-account rules only; the OCB-4-7 node registry is the
 extension point when they are wanted.
